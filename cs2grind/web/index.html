@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS2 Grind: профиль</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p id="player">Профиль</p>
+      <h1><span id="balance">0</span> <small>кредитов</small></h1>
+    </div>
+    <ul id="status" aria-label="Подключения"></ul>
+  </header>
+
+  <section>
+    <h2>Статистика</h2>
+    <div class="scroll"><table id="stats">
+      <thead><tr><th>Показатель</th><th>Сессия</th><th>Всего</th></tr></thead><tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Уровни</h2>
+    <div id="grind"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Редкие достижения</h2>
+    <div id="rare"></div>
+  </section>
+
+  <section>
+    <h2>История начислений</h2>
+    <ol id="history"></ol>
+    <button id="more" hidden>Показать ещё</button>
+  </section>
+
+  <section id="debug" class="wide" hidden>
+    <h2>Проверка без игры</h2>
+    <p>Прогресс режима debug хранится отдельно от настоящего.</p>
+    <div id="scenarios" class="buttons"></div>
+    <h3>Карточки без записи прогресса</h3>
+    <div id="previews" class="buttons"></div>
+    <h3>Проверить строку console.log</h3>
+    <form id="log-form">
+      <input id="log-line" aria-label="Строка console.log" placeholder="Вставьте строку из лога" required>
+      <button>Разобрать</button>
+    </form>
+    <output id="log-result"></output>
+    <button id="reset" class="danger">Сбросить debug-прогресс</button>
+  </section>
+</main>
+<div id="toasts" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
