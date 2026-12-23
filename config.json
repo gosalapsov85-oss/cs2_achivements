@@ -1,0 +1,324 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 3000
+  },
+  "gsi": {
+    "auth_token": ""
+  },
+  "log": {
+    "path": "",
+    "poll_ms": 100
+  },
+  "tracking": {
+    "count_warmup": false,
+    "kill_merge_ms": 600,
+    "round_modes": [
+      "competitive",
+      "casual",
+      "scrimcomp2v2",
+      "scrimcomp5v5"
+    ],
+    "team_size": {
+      "competitive": 5,
+      "scrimcomp2v2": 2,
+      "scrimcomp5v5": 5,
+      "casual": 10,
+      "default": 5
+    },
+    "blind_threshold": 60,
+    "smoke_threshold": 60,
+    "clutch_fallback": true,
+    "clutch_fallback_min_kills": 3,
+    "clutch_fallback_window_sec": 40
+  },
+  "economy": {
+    "kill": 10,
+    "headshot": 5,
+    "weapons": {
+      "knife": 100,
+      "taser": 50,
+      "inferno": 0,
+      "hegrenade": 0,
+      "flashbang": 0,
+      "smokegrenade": 0,
+      "decoy": 0,
+      "glock": 0,
+      "usp_silencer": 0,
+      "hkp2000": 0,
+      "p250": 0,
+      "elite": 0,
+      "fiveseven": 0,
+      "tec9": 0,
+      "cz75a": 0,
+      "deagle": 0,
+      "revolver": 0,
+      "mac10": 0,
+      "mp9": 0,
+      "mp7": 0,
+      "mp5sd": 0,
+      "ump45": 0,
+      "p90": 0,
+      "bizon": 0,
+      "nova": 0,
+      "xm1014": 0,
+      "sawedoff": 0,
+      "mag7": 0,
+      "m249": 0,
+      "negev": 0,
+      "galilar": 0,
+      "famas": 0,
+      "ak47": 0,
+      "m4a1": 0,
+      "m4a1_silencer": 0,
+      "aug": 0,
+      "sg556": 0,
+      "ssg08": 0,
+      "awp": 0,
+      "g3sg1": 0,
+      "scar20": 0
+    },
+    "multikill": {
+      "2": 30,
+      "3": 75,
+      "4": 150,
+      "5": 400
+    },
+    "multikill_mode": "upgrade",
+    "round_win": 40,
+    "match_win": 150,
+    "win_streak": 50,
+    "mvp": 25,
+    "clutch": {
+      "2": 100,
+      "3": 200,
+      "4": 400,
+      "5": 800
+    },
+    "plant": 20,
+    "defuse": 30,
+    "ninja_defuse": 150,
+    "side_modes": {
+      "deathmatch": 1,
+      "workshop": 0,
+      "other": 0
+    }
+  },
+  "achievements": {
+    "disabled": [],
+    "tier_rewards": [
+      100,
+      250,
+      500,
+      1000,
+      2500
+    ],
+    "tiers": {
+      "kills": [
+        100,
+        500,
+        2500,
+        10000,
+        25000
+      ],
+      "headshots": [
+        50,
+        250,
+        1000,
+        4000,
+        10000
+      ],
+      "match_wins": [
+        10,
+        50,
+        150,
+        400,
+        1000
+      ],
+      "aces": [
+        1,
+        10,
+        30,
+        75,
+        150
+      ],
+      "clutches": [
+        5,
+        25,
+        100,
+        300,
+        750
+      ],
+      "knife_kills": [
+        5,
+        25,
+        100,
+        250,
+        500
+      ],
+      "defuses": [
+        10,
+        50,
+        200,
+        500,
+        1000
+      ],
+      "molotov_kills": [
+        5,
+        25,
+        75,
+        200,
+        500
+      ]
+    },
+    "rewards": {
+      "toasted": 5000,
+      "no_scope": 5000,
+      "blind_rage": 2500,
+      "lone_hero": 2500,
+      "through_smoke": 1000,
+      "wallbang": 1000,
+      "john_wick": 1000,
+      "on_the_brink": 500,
+      "eco_terrorist": 500
+    },
+    "brink_hp": 10,
+    "eco_money": 2000
+  },
+  "missions": {
+    "enabled": true,
+    "drop_chance": 35,
+    "pool": [
+      {
+        "id": "double",
+        "title": "Сделать 2 убийства",
+        "metric": "kills",
+        "scope": "round",
+        "target": 2,
+        "reward": 60,
+        "enabled": true
+      },
+      {
+        "id": "triple",
+        "title": "Сделать 3 убийства",
+        "metric": "kills",
+        "scope": "round",
+        "target": 3,
+        "reward": 150,
+        "enabled": true
+      },
+      {
+        "id": "heads",
+        "title": "Поставить 2 хедшота",
+        "metric": "headshots",
+        "scope": "round",
+        "target": 2,
+        "reward": 90,
+        "enabled": true
+      },
+      {
+        "id": "sidearm",
+        "title": "Убить из пистолета",
+        "metric": "pistol",
+        "scope": "round",
+        "target": 1,
+        "reward": 50,
+        "enabled": true
+      },
+      {
+        "id": "scoped",
+        "title": "Сделать 2 убийства из снайперской винтовки",
+        "metric": "sniper",
+        "scope": "match",
+        "target": 2,
+        "reward": 80,
+        "enabled": true
+      },
+      {
+        "id": "sapper",
+        "title": "Обезвредить бомбу",
+        "metric": "defuse",
+        "scope": "match",
+        "target": 1,
+        "reward": 120,
+        "enabled": true
+      },
+      {
+        "id": "planter",
+        "title": "Установить бомбу 2 раза",
+        "metric": "plant",
+        "scope": "match",
+        "target": 2,
+        "reward": 80,
+        "enabled": true
+      },
+      {
+        "id": "wins",
+        "title": "Выиграть 3 раунда",
+        "metric": "round_win",
+        "scope": "match",
+        "target": 3,
+        "reward": 100,
+        "enabled": true
+      },
+      {
+        "id": "star",
+        "title": "Получить MVP",
+        "metric": "mvp",
+        "scope": "match",
+        "target": 1,
+        "reward": 90,
+        "enabled": true
+      },
+      {
+        "id": "rambo",
+        "title": "Убить из M249 или Negev",
+        "metric": "machinegun",
+        "scope": "match",
+        "target": 1,
+        "reward": 200,
+        "enabled": true
+      },
+      {
+        "id": "blade",
+        "title": "Убить ножом",
+        "metric": "knife",
+        "scope": "match",
+        "target": 1,
+        "reward": 300,
+        "enabled": true
+      }
+    ]
+  },
+  "casino": {
+    "daily_bonus": 100,
+    "upgrade_margin": 5,
+    "big_win": 5
+  },
+  "overlay": {
+    "position": "top-left",
+    "x": 40,
+    "y": 40,
+    "scale": 1.0,
+    "opacity": 0.95,
+    "sound": true,
+    "volume": 0.6,
+    "click_through": true,
+    "popups": true,
+    "popup_position": "top-center",
+    "popup_seconds": 5,
+    "accent": "amber",
+    "show": {
+      "balance": true,
+      "kd": true,
+      "streak": true,
+      "progress": true,
+      "mission": true
+    }
+  },
+  "hotkeys": {
+    "toggle_overlay": "F9",
+    "settings": "F8",
+    "click_through": "F7"
+  }
+}

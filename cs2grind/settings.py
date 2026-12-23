@@ -1,0 +1,100 @@
+"""Какие настройки можно менять из меню и какие значения допустимы."""
+from __future__ import annotations
+
+from typing import Any
+
+from .achievements import GRIND, RARE
+from .config import DEFAULTS
+from .missions import METRICS, SCOPES
+
+ACCENTS = ("amber", "ice", "lime", "rose", "white")
+CORNERS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
+CHOICES = {
+    "economy.multikill_mode": ("upgrade", "cumulative"),
+    "overlay.position": (*CORNERS, "custom"),
+    "overlay.popup_position": CORNERS,
+    "overlay.accent": ACCENTS,
+}
+RANGES = {
+    "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.volume": (0.0, 1.0),
+    "overlay.popup_seconds": (2, 15), "missions.drop_chance": (0, 100),
+    "casino.upgrade_margin": (0, 90), "casino.big_win": (2, 1000), "achievements.brink_hp": (1, 100),
+}
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay")
+MAX_REWARD = 1_000_000
+
+
+class SettingError(ValueError):
+    pass
+
+
+def _whole(value: Any, low: int, high: int, what: str = "Значение") -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise SettingError(f"{what}: нужно целое число от {low} до {high}")
+    return value
+
+
+def _pool(value: Any) -> list[dict]:
+    if not isinstance(value, list) or len(value) > 50:
+        raise SettingError("Заданий может быть не больше 50")
+    out, used = [], set()
+    for number, item in enumerate(value, 1):
+        item = item if isinstance(item, dict) else {}
+        title = str(item.get("title", "")).strip()
+        if not 1 <= len(title) <= 60:
+            raise SettingError(f"Задание {number}: название от 1 до 60 символов")
+        if item.get("metric") not in METRICS or item.get("scope") not in SCOPES:
+            raise SettingError(f"Задание {number}: неизвестное условие")
+        key = str(item.get("id") or f"custom{number}")[:40]
+        while key in used:
+            key += "_"
+        used.add(key)
+        out.append({
+            "id": key, "title": title, "metric": item["metric"], "scope": item["scope"],
+            "target": _whole(item.get("target"), 1, 100, f"Задание {number}, цель"),
+            "reward": _whole(item.get("reward"), 0, MAX_REWARD, f"Задание {number}, награда"),
+            "enabled": bool(item.get("enabled", True)),
+        })
+    return out
+
+
+def validate(path: str, value: Any) -> tuple[list[str], Any]:
+    keys = path.split(".")
+    if keys[0] not in EDITABLE:
+        raise SettingError("Эту настройку нельзя менять из меню")
+    default: Any = DEFAULTS
+    for key in keys:
+        if not isinstance(default, dict) or key not in default:
+            raise SettingError(f"Неизвестная настройка: {path}")
+        default = default[key]
+
+    if path == "missions.pool":
+        return keys, _pool(value)
+    if path == "achievements.disabled":
+        known = {item.id for item in (*GRIND, *RARE)}
+        if not isinstance(value, list) or not set(map(str, value)) <= known:
+            raise SettingError("Неизвестное достижение")
+        return keys, sorted(set(value))
+    if path in CHOICES:
+        if value not in CHOICES[path]:
+            raise SettingError("Недопустимый вариант")
+        return keys, value
+    if isinstance(default, bool):
+        if not isinstance(value, bool):
+            raise SettingError("Нужно да или нет")
+        return keys, value
+    if isinstance(default, list):  # пороги и награды уровней
+        if not isinstance(value, list) or len(value) != len(default):
+            raise SettingError(f"Нужно {len(default)} чисел")
+        numbers = [_whole(v, 0, 10_000_000) for v in value]
+        if keys[-2] == "tiers" and (numbers[0] < 1 or any(a >= b for a, b in zip(numbers, numbers[1:]))):
+            raise SettingError("Пороги должны расти от уровня к уровню")
+        return keys, numbers
+    if isinstance(default, float):
+        low, high = RANGES[path]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise SettingError(f"Нужно число от {low} до {high}")
+        return keys, float(value)
+    if isinstance(default, int):
+        return keys, _whole(value, *RANGES.get(path, (0, MAX_REWARD)))
+    raise SettingError("Эту настройку нельзя менять из меню")

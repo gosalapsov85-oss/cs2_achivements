@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Личный прогресс и логи
+/data/
+*.log
+*.db
+*.db-wal
+*.db-shm
