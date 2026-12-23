@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from cs2grind.config import Config
-from cs2grind.events import Clutch, Death, Defuse, Kill, MatchWin, Plant, RoundEnd, RoundStart
+from cs2grind.events import Clutch, Death, Defuse, Kill, MatchLoss, MatchWin, Plant, RoundEnd, RoundStart
 from cs2grind.logparser import LogStatus, parse_line
 from cs2grind.rules import Rules
 from cs2grind.storage import Store
@@ -22,6 +22,7 @@ class Game:
     def __init__(self, log=False, mode="competitive"):
         self.now, self.facts, self.published = 100.0, [], []
         self.config = Config()
+        self.config.update("missions", enabled=False)  # случайность мешает точным суммам
         self.store = Store(":memory:")
         self.rules = Rules(self.config, self.store, self.published.append)
         self.tracker = Tracker(self.config, self._emit)
@@ -400,7 +401,8 @@ def test_deathmatch_has_no_aces():
     g = Game(mode="deathmatch")
     for _ in range(6):
         g.kill(hs=1)
-    assert g.store.stat("aces") == 0 and g.store.stat("balance") == 90
+    assert g.store.stat("aces") == g.store.stat("kills") == 0 and g.store.stat("balance") == 6
+    assert g.rules.session["kills"] == 6 and not g.unlocked()
 
 
 def test_tiers_and_rares_fire_once_and_reset_works():
@@ -434,3 +436,89 @@ def test_progress_survives_restart(tmp_path):
     assert rules.snapshot()["balance"] == 10 + 2500
     rules.handle(Kill("ak47", flags={"blind"}))
     assert not [e for e in published if e["type"] == "achievement"]
+
+
+def test_workshop_pays_nothing_by_default_and_can_be_enabled():
+    g = Game()
+    g.p["map"]["name"] = "workshop/123/aim_botz"
+    g.stats["kills"] = 0
+    g.send()
+    g.kill(hs=1)
+    assert g.store.stat("balance") == 0 and not g.rules.session["kills"]
+    g.config.set(["economy", "side_modes", "workshop"], 3)
+    g.kill()
+    assert g.store.stat("balance") == 3
+
+
+def test_weapon_bonus_is_configurable():
+    g = Game()
+    g.config.set(["economy", "weapons", "m249"], 77)
+    g.hold(weapon("m249", 100))
+    g.send()
+    g.hold(weapon("m249", 90))
+    g.kill()
+    assert g.store.stat("balance") == 87
+
+
+def test_win_streak_grows_and_breaks():
+    g = Game()
+    for _ in range(3):
+        g.rules.handle(MatchWin())
+    assert g.store.stat("balance") == 3 * 150 + 50 + 100
+    g.rules.handle(MatchLoss())
+    g.rules.handle(MatchWin())
+    assert g.store.stat("balance") == 4 * 150 + 150
+
+
+def test_gsi_match_loss():
+    g = Game()
+    g.p["map"].update(phase="gameover", team_ct={"score": 5}, team_t={"score": 13})
+    g.send()
+    g.wait()
+    assert len(g.of(MatchLoss)) == 1 and not g.of(MatchWin)
+
+
+def mission_game(**spec):
+    g = Game()
+    base = {"id": "x", "title": "Тест", "metric": "kills", "scope": "round", "target": 2, "reward": 60, "enabled": True}
+    g.config.update("missions", enabled=True, drop_chance=100, pool=[{**base, **spec}])
+    g.end()
+    g.phase("freezetime")
+    g.phase("live")
+    return g, g.store.stat("balance")
+
+
+def test_round_mission_completes_once():
+    g, before = mission_game()
+    assert g.rules.mission.spec["id"] == "x"
+    for _ in range(3):
+        g.kill()
+    # 3 убийства + 3K + задание
+    assert g.store.stat("balance") - before == 30 + 75 + 60
+    assert [e["state"] for e in g.published if e["type"] == "mission"] == ["new", "done"]
+
+
+def test_round_mission_fails_but_match_mission_stays():
+    for scope, states in (("round", ["new", "failed", "new"]), ("match", ["new"])):
+        g, _ = mission_game(scope=scope)
+        g.kill()
+        g.end()
+        g.phase("freezetime")
+        assert [e["state"] for e in g.published if e["type"] == "mission"] == states
+
+
+def test_missions_only_in_competitive():
+    g = Game(mode="casual")
+    g.config.update("missions", enabled=True, drop_chance=100)
+    g.end()
+    g.phase("freezetime")
+    assert g.rules.mission is None
+
+
+def test_disabled_achievement_is_not_given_but_stats_count():
+    g = Game()
+    g.config.set(["achievements", "disabled"], ["blind_rage", "aces"])
+    for _ in range(5):
+        g.rules.handle(Kill("ak47", flags={"blind"}))
+    assert not g.store.unlocked() and g.store.stat("aces") == 1
+    assert not next(r for r in g.rules.snapshot()["rare"] if r["id"] == "blind_rage")["enabled"]

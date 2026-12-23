@@ -91,3 +91,21 @@ def test_shipped_config_matches_defaults():
     from cs2grind.config import DEFAULTS
     shipped = json.loads((Path(__file__).parents[1] / "config.json").read_text(encoding="utf-8"))
     assert {k: set(v) for k, v in shipped.items()} == {k: set(v) for k, v in DEFAULTS.items()}
+
+
+def test_settings_shop_and_cases_over_http(ctx):
+    engine, store, config = ctx
+    client = create_app(engine, store, config, debug=True).test_client()
+    assert client.post("/api/settings", json={"path": "economy.kill", "value": 42}).status_code == 200
+    assert config.section("economy")["kill"] == 42
+    assert client.post("/api/settings", json={"path": "server.port", "value": 1}).status_code == 400
+    client.post("/api/debug/credits")
+    assert client.post("/api/shop", json={"name": "Кофе", "price": 10}).status_code == 200
+    assert len(client.post("/api/shop/1/buy").get_json()["purchases"]) == 1
+    assert client.post("/api/casino/open", json={"id": 1, "count": 2}).status_code == 200
+    assert client.post("/api/casino/open", json={"id": 99}).status_code == 400
+    assert client.post("/api/casino/upgrade", json={"stake": 10**8, "target": 10**9}).status_code == 402
+    assert client.delete("/api/cases/1").status_code == 200
+    client.post("/api/debug/mission")
+    settle(engine)
+    assert client.get("/api/state").get_json()["mission"]

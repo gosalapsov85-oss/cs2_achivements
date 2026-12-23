@@ -83,6 +83,7 @@ class Engine(threading.Thread):
                 "in_match": tracker.in_match,
                 "map": tracker.map_name,
                 "player": tracker.name,
+                "rewards": self.rules.mode.kind,
             },
         }
 
@@ -116,6 +117,10 @@ class Engine(threading.Thread):
             self._changed |= before != self._status()
         elif kind == "fact":
             self._on_fact(data)
+        elif kind == "mission":
+            self.rules.give_mission()
+            self.rules.flush()
+            self._changed = True
         elif kind == "publish":
             self.bus.publish(data)
         elif kind == "reset":

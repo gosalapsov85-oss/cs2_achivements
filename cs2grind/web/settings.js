@@ -1,0 +1,168 @@
+// Настройки, редактор заданий. Каждое поле сохраняется сразу после изменения.
+import { api, audio, confirmButton, el, fail, icon, toast } from "./ui.js";
+
+export let settings = await api("/api/settings");
+export function applySettings(next) {
+  settings = next;
+  audio.on = next.overlay.sound;
+  audio.volume = next.overlay.volume;
+  document.documentElement.dataset.accent = next.overlay.accent;
+}
+applySettings(settings);
+export const reloadSettings = async () => applySettings(await api("/api/settings"));
+
+async function save(path, value) {
+  try { applySettings(await api("/api/settings", "POST", { path, value })); return true; }
+  catch (error) { fail(error); return false; }
+}
+const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
+
+function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
+  const input = el("input", { type: "number", min, max, step, value: at(path) });
+  input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
+  return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
+}
+function toggle(label, path) {
+  const input = el("input", { type: "checkbox", className: "switch", checked: at(path) });
+  input.onchange = () => save(path, input.checked);
+  return el("label", { className: "line" }, el("span", {}, label), input);
+}
+function range(label, path, min, max) {
+  const out = el("output", {}, `${Math.round(at(path) * 100)}%`);
+  const input = el("input", { type: "range", min, max, value: Math.round(at(path) * 100) });
+  input.oninput = () => { out.textContent = `${input.value}%`; };
+  input.onchange = () => save(path, input.valueAsNumber / 100);
+  return el("label", { className: "line" }, el("span", {}, label), input, out);
+}
+function choice(label, path, options) {
+  const input = el("select", {}, Object.entries(options).map(([value, text]) => el("option", { value, selected: at(path) === value }, text)));
+  input.onchange = () => save(path, input.value);
+  return el("label", { className: "line" }, el("span", {}, label), input);
+}
+const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
+const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
+  "bottom-left": "Слева снизу", "bottom-center": "Снизу по центру", "bottom-right": "Справа снизу" };
+
+export function settingsView(root, sub, state) {
+  const pages = { overlay: "Мини-панель", economy: "Награды", weapons: "Оружие", achievements: "Достижения", other: "Прочее" };
+  const page = pages[sub] ? sub : "overlay";
+  const body = { overlay: overlayPage, economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), other: otherPage }[page]();
+  root.replaceChildren(el("h1", {}, "Настройки"),
+    el("nav", { className: "subnav", "aria-label": "Разделы настроек" }, Object.entries(pages).map(([key, title]) => {
+      const link = el("a", { href: `#settings/${key}` }, title);
+      if (key === page) link.setAttribute("aria-current", "page");
+      return link;
+    })), body);
+}
+
+function overlayPage() {
+  return el("div", { className: "columns" },
+    group("Что показывать", toggle("Баланс", "overlay.show.balance"), toggle("K/D за сессию", "overlay.show.kd"),
+      toggle("Стрик", "overlay.show.streak"), toggle("Ближайшее достижение", "overlay.show.progress"), toggle("Текущее задание", "overlay.show.mission")),
+    group("Вид", choice("Место", "overlay.position", { ...PLACES, custom: "Своё (перетащить мышью)" }),
+      choice("Цвет", "overlay.accent", { amber: "Янтарь", ice: "Лёд", lime: "Лайм", rose: "Роза", white: "Белый" }),
+      range("Размер", "overlay.scale", 60, 200), range("Непрозрачность", "overlay.opacity", 20, 100),
+      toggle("Пропускать клики в игру (F7)", "overlay.click_through")),
+    group("Звук и карточки", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100),
+      toggle("Карточки достижений", "overlay.popups"), choice("Где карточки", "overlay.popup_position", PLACES),
+      number("Сколько секунд висят", "overlay.popup_seconds", { min: 2, max: 15 })));
+}
+function economyPage() {
+  return el("div", { className: "columns" },
+    group("Убийства", number("Убийство", "economy.kill"), number("Хедшот, сверху", "economy.headshot"),
+      number("2 за раунд", "economy.multikill.2"), number("3 за раунд", "economy.multikill.3"),
+      number("4 за раунд", "economy.multikill.4"), number("Эйс", "economy.multikill.5"),
+      choice("Серия за раунд", "economy.multikill_mode", { upgrade: "Доплачивать до суммы", cumulative: "Платить за каждую ступень" })),
+    group("Раунд и матч", number("Победа в раунде", "economy.round_win"), number("Победа в матче", "economy.match_win"),
+      number("За каждую победу подряд", "economy.win_streak"), number("MVP", "economy.mvp"),
+      number("Установка бомбы", "economy.plant"), number("Дефьюз", "economy.defuse"), number("Ниндзя-дефьюз", "economy.ninja_defuse")),
+    group("Клатчи", ...[2, 3, 4, 5].map((n) => number(`1 против ${n}`, `economy.clutch.${n}`))),
+    group("Вне матчей", el("p", { className: "muted" }, "Плата за убийство. 0 — не начислять. Ачивки и задания здесь не идут."),
+      number("Deathmatch", "economy.side_modes.deathmatch"), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")));
+}
+function weaponsPage() {
+  return el("section", { className: "panel" }, el("h2", {}, "Надбавка за оружие"),
+    el("p", { className: "muted" }, "Прибавляется к обычной награде за убийство."),
+    el("div", { className: "weapon-grid" }, Object.entries(settings.labels.weapons).map(([key, title]) => number(title, `economy.weapons.${key}`))));
+}
+function achievementsPage(state) {
+  const enabled = (id) => {
+    const input = el("input", { type: "checkbox", className: "switch", checked: !settings.achievements.disabled.includes(id), "aria-label": "Включено" });
+    input.onchange = () => {
+      const off = new Set(settings.achievements.disabled);
+      if (input.checked) off.delete(id); else off.add(id);
+      save("achievements.disabled", [...off]);
+    };
+    return input;
+  };
+  const list = (path) => {
+    const inputs = at(path).map((value) => el("input", { type: "number", min: 0, step: 1, value }));
+    inputs.forEach((input) => { input.onchange = () => {
+      const values = inputs.map((i) => i.valueAsNumber);
+      save(path, values).then((ok) => { if (!ok) at(path).forEach((v, i) => { inputs[i].value = v; }); });
+    }; });
+    return inputs;
+  };
+  const tierHead = ["Бронза", "Серебро", "Золото", "Платина", "Алмаз"];
+  return el("div", {},
+    el("section", { className: "panel" }, el("h2", {}, "Редкие"),
+      state.rare.map((r) => el("div", { className: "ach-line", c: `var(--${r.rarity})` }, icon(r.icon), el("span", {}, r.title),
+        ((n) => { n.setAttribute("aria-label", `Награда: ${r.title}`); return n; })(number("", `achievements.rewards.${r.id}`).querySelector("input")), enabled(r.id)))),
+    el("section", { className: "panel" }, el("h2", {}, "Уровни"),
+      el("div", { className: "tier-table" },
+        el("div", { className: "tier-line head" }, el("span"), el("span", {}, "Порог"), tierHead.map((t) => el("span", {}, t)), el("span")),
+        state.grind.map((g) => el("div", { className: "tier-line" }, icon(g.icon), el("span", {}, g.unit), list(`achievements.tiers.${g.id}`), enabled(g.id))),
+        el("div", { className: "tier-line" }, icon("two-coins"), el("span", {}, "Награда за уровень"), list("achievements.tier_rewards"), el("span")))));
+}
+function otherPage() {
+  const path = el("input", { value: settings.log.path, placeholder: "Определяется автоматически" });
+  path.onchange = () => save("log.path", path.value);
+  return el("div", { className: "columns" },
+    group("Кейсы", number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
+      number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
+    group("Файл console.log", path),
+    group("Сброс", el("p", { className: "muted" }, "Удалит баланс, достижения, статистику и историю. Товары, кейсы и настройки останутся."),
+      confirmButton("Сбросить прогресс", "Точно? Это не отменить", async () => {
+        try { await api("/api/reset", "POST", { confirm: "RESET" }); toast("Прогресс сброшен"); } catch (error) { fail(error); }
+      }, "danger")));
+}
+
+// ---------- задания ----------
+export function missionsView(root, state) {
+  const { metrics, scopes } = settings.labels;
+  const store = (pool) => save("missions.pool", pool);
+  const row = (mission) => {
+    const change = async (key, value) => store(settings.missions.pool.map((m) => (m.id === mission.id ? { ...m, [key]: value } : m)));
+    const field = (key, props) => {
+      const input = el("input", { ...props, value: mission[key] });
+      input.onchange = async () => {
+        if (!await change(key, input.type === "number" ? input.valueAsNumber : input.value)) input.value = settings.missions.pool.find((m) => m.id === mission.id)[key];
+      };
+      return input;
+    };
+    const pick = (key, options, label) => {
+      const input = el("select", { "aria-label": label }, Object.entries(options).map(([v, t]) => el("option", { value: v, selected: mission[key] === v }, t)));
+      input.onchange = () => change(key, input.value);
+      return input;
+    };
+    const on = el("input", { type: "checkbox", className: "switch", checked: mission.enabled, "aria-label": "Включено", onchange: () => change("enabled", on.checked) });
+    return el("div", { className: "mission-row" }, on, field("title", { maxLength: 60, "aria-label": "Название" }), pick("metric", metrics, "Условие"),
+      field("target", { type: "number", min: 1, max: 100, "aria-label": "Сколько" }), pick("scope", scopes, "За раунд или матч"),
+      field("reward", { type: "number", min: 0, "aria-label": "Награда" }),
+      confirmButton("Удалить", "Точно?", async () => { await store(settings.missions.pool.filter((m) => m.id !== mission.id)); missionsView(root, state); }, "quiet"));
+  };
+  const active = state.mission;
+  root.replaceChildren(el("h1", {}, "Задания"),
+    active ? el("div", { className: "active-mission" }, icon("on-target"), el("div", {}, el("small", {}, `Сейчас, ${active.scope_label}`), el("strong", {}, active.title),
+      el("progress", { value: active.progress, max: active.target })), el("b", {}, `+${active.reward}`))
+      : el("p", { className: "muted lead" }, "Сейчас задания нет. Оно может выпасть в начале раунда соревновательного матча."),
+    el("section", { className: "panel" }, toggle("Выдавать задания", "missions.enabled"), number("Шанс в начале раунда, %", "missions.drop_chance", { max: 100 })),
+    el("section", { className: "panel" }, el("h2", {}, "Какие могут выпасть"),
+      el("div", { className: "mission-row head" }, el("span"), el("span", {}, "Название"), el("span", {}, "Условие"), el("span", {}, "Сколько"), el("span", {}, "Срок"), el("span", {}, "Награда"), el("span")),
+      settings.missions.pool.map(row),
+      el("button", { type: "button", onclick: async () => {
+        const id = `custom${Date.now()}`;
+        await store([...settings.missions.pool, { id, title: "Новое задание", metric: "kills", scope: "round", target: 2, reward: 50, enabled: true }]);
+        missionsView(root, state);
+      } }, "Добавить задание")));
+}

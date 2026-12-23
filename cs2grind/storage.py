@@ -1,6 +1,7 @@
-"""SQLite: баланс, статистика за всё время, достижения и история начислений."""
+"""SQLite: баланс, статистика, достижения, история, магазин и кейсы."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -14,13 +15,45 @@ CREATE TABLE IF NOT EXISTS achievements (
 );
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, amount INTEGER NOT NULL,
-    reason TEXT NOT NULL, balance INTEGER NOT NULL
+    reason TEXT NOT NULL, balance INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'game'
+);
+CREATE TABLE IF NOT EXISTS shop_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price INTEGER NOT NULL, icon TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, name TEXT NOT NULL,
+    price INTEGER NOT NULL, icon TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
+    margin REAL NOT NULL, prizes TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drops (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT NOT NULL,
+    prize TEXT NOT NULL, cost INTEGER NOT NULL, win INTEGER NOT NULL
 );
 """
+PROGRESS_TABLES = ("stats", "achievements", "history", "purchases", "drops")
+VERSION = 2
+
+STARTER_CASES = (
+    ("Орёл или решка", "briefcase", 1.0, [("Орёл", 150, 50), ("Решка", 50, 50)]),
+    ("Полевой запас", "ammo-box", 4.0, [
+        ("Гильзы", 60, 55), ("Магазин", 180, 28), ("Ящик патронов", 400, 12),
+        ("Слиток", 1200, 4), ("Бриллиант", 5000, 1),
+    ]),
+    ("Всё или ничего", "strongbox", 5.0, [
+        ("Пыль", 20, 90), ("Пачка купюр", 1500, 8.5), ("Сейф", 8000, 1.4), ("Алмаз", 50000, 0.1),
+    ]),
+)
+
+
+class NotEnoughCredits(Exception):
+    pass
 
 
 class Store:
-    """Пишет только поток движка, читают и потоки Flask. Всё под одним замком."""
+    """Любая запись идёт внутри transaction(): замок общий для движка и потоков Flask."""
 
     def __init__(self, path: Path | str):
         if path != ":memory:":
@@ -30,10 +63,24 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(SCHEMA)
+        self._upgrade()
+
+    def _upgrade(self) -> None:
+        if self._db.execute("PRAGMA user_version").fetchone()[0] >= VERSION:
+            return
+        with self.transaction():
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(history)")}
+            if "kind" not in columns:  # база первой версии
+                self._db.execute("ALTER TABLE history ADD COLUMN kind TEXT NOT NULL DEFAULT 'game'")
+            for name, icon, margin, prizes in STARTER_CASES:
+                self.save_case(None, name, icon, margin, [
+                    {"name": n, "value": v, "chance": c} for n, v, c in prizes
+                ])
+            self._db.execute(f"PRAGMA user_version = {VERSION}")
 
     @contextmanager
     def transaction(self):
-        """Награда, статистика и отметка о достижении сохраняются вместе или никак."""
+        """Всё внутри сохраняется вместе или никак."""
         with self.lock, self._db:
             yield
 
@@ -41,6 +88,13 @@ class Store:
         with self.lock:
             self._db.close()
 
+    def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
+        with self.lock:
+            cursor = self._db.execute(sql, args)
+            names = [column[0] for column in cursor.description]
+            return [dict(zip(names, row)) for row in cursor]
+
+    # ---------- статистика и кредиты ----------
     def stat(self, key: str) -> int:
         with self.lock:
             row = self._db.execute("SELECT value FROM stats WHERE key = ?", (key,)).fetchone()
@@ -50,27 +104,41 @@ class Store:
         with self.lock:
             return dict(self._db.execute("SELECT key, value FROM stats"))
 
+    def set_stat(self, key: str, value: int) -> None:
+        self._db.execute("INSERT OR REPLACE INTO stats VALUES (?, ?)", (key, value))
+
     def add_stat(self, key: str, amount: int = 1) -> int:
-        self._db.execute(
-            "INSERT INTO stats VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = value + excluded.value",
-            (key, amount),
-        )
-        return self.stat(key)
+        value = self.stat(key) + amount
+        self.set_stat(key, value)
+        return value
 
     def raise_stat(self, key: str, value: int) -> None:
-        self._db.execute(
-            "INSERT INTO stats VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)",
-            (key, value),
-        )
+        self.set_stat(key, max(value, self.stat(key)))
 
-    def add_credits(self, amount: int, reason: str) -> int:
+    def add_credits(self, amount: int, reason: str, kind: str = "game") -> int:
         balance = self.add_stat("balance", amount)
         self._db.execute(
-            "INSERT INTO history (ts, amount, reason, balance) VALUES (?, ?, ?, ?)",
-            (time.time(), amount, reason, balance),
+            "INSERT INTO history (ts, amount, reason, balance, kind) VALUES (?, ?, ?, ?, ?)",
+            (time.time(), amount, reason, balance, kind),
         )
         return balance
 
+    def spend(self, amount: int, reason: str, kind: str) -> int:
+        if self.stat("balance") < amount:
+            raise NotEnoughCredits
+        return self.add_credits(-amount, reason, kind)
+
+    def earned(self) -> int:
+        """Заработано в игре: выигрыши кейсов сюда не входят."""
+        with self.lock:
+            return self._db.execute(
+                "SELECT COALESCE(SUM(amount), 0) FROM history WHERE kind = 'game'"
+            ).fetchone()[0]
+
+    def history(self, limit: int = 100, before: int | None = None) -> list[dict]:
+        return self._rows("SELECT * FROM history WHERE id < ? ORDER BY id DESC LIMIT ?", (before or 2**62, limit))
+
+    # ---------- достижения ----------
     def unlock(self, achievement: str, tier: int = 0) -> bool:
         """False, если уже получено: это и есть дедупликация."""
         cursor = self._db.execute(
@@ -82,15 +150,65 @@ class Store:
         with self.lock:
             return {(a, t): ts for a, t, ts in self._db.execute("SELECT * FROM achievements")}
 
-    def history(self, limit: int = 100, before: int | None = None) -> list[dict]:
-        with self.lock:
-            rows = self._db.execute(
-                "SELECT id, ts, amount, reason, balance FROM history WHERE id < ? ORDER BY id DESC LIMIT ?",
-                (before or 2**62, limit),
-            ).fetchall()
-        return [dict(zip(("id", "ts", "amount", "reason", "balance"), row)) for row in rows]
+    # ---------- магазин ----------
+    def shop_items(self) -> list[dict]:
+        return self._rows("SELECT * FROM shop_items ORDER BY price, id")
+
+    def shop_item(self, item_id: int) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM shop_items WHERE id = ?", (item_id,))), None)
+
+    def add_shop_item(self, name: str, price: int, icon: str) -> None:
+        self._db.execute("INSERT INTO shop_items (name, price, icon) VALUES (?, ?, ?)", (name, price, icon))
+
+    def delete_shop_item(self, item_id: int) -> bool:
+        return self._db.execute("DELETE FROM shop_items WHERE id = ?", (item_id,)).rowcount == 1
+
+    def add_purchase(self, item: dict) -> None:
+        self._db.execute(
+            "INSERT INTO purchases (ts, name, price, icon) VALUES (?, ?, ?, ?)",
+            (time.time(), item["name"], item["price"], item["icon"]),
+        )
+
+    def purchases(self, limit: int = 100) -> list[dict]:
+        return self._rows("SELECT * FROM purchases ORDER BY id DESC LIMIT ?", (limit,))
+
+    # ---------- кейсы ----------
+    def cases(self) -> list[dict]:
+        rows = self._rows("SELECT * FROM cases ORDER BY id")
+        return [{**row, "prizes": json.loads(row["prizes"])} for row in rows]
+
+    def case(self, case_id: int) -> dict | None:
+        return next((c for c in self.cases() if c["id"] == case_id), None)
+
+    def save_case(self, case_id: int | None, name: str, icon: str, margin: float, prizes: list[dict]) -> bool:
+        values = (name, icon, margin, json.dumps(prizes, ensure_ascii=False))
+        if case_id is None:
+            self._db.execute("INSERT INTO cases (name, icon, margin, prizes) VALUES (?, ?, ?, ?)", values)
+            return True
+        return self._db.execute(
+            "UPDATE cases SET name = ?, icon = ?, margin = ?, prizes = ? WHERE id = ?", (*values, case_id)
+        ).rowcount == 1
+
+    def delete_case(self, case_id: int) -> bool:
+        return self._db.execute("DELETE FROM cases WHERE id = ?", (case_id,)).rowcount == 1
+
+    def add_drop(self, source: str, prize: str, cost: int, win: int) -> None:
+        self._db.execute(
+            "INSERT INTO drops (ts, source, prize, cost, win) VALUES (?, ?, ?, ?, ?)",
+            (time.time(), source, prize, cost, win),
+        )
+
+    def drops(self, limit: int = 20) -> list[dict]:
+        return self._rows("SELECT * FROM drops ORDER BY id DESC LIMIT ?", (limit,))
+
+    def drop_totals(self) -> dict:
+        return self._rows(
+            "SELECT COUNT(*) AS count, COALESCE(SUM(cost), 0) AS spent, COALESCE(SUM(win), 0) AS won,"
+            " COALESCE(MAX(win), 0) AS best FROM drops"
+        )[0]
 
     def reset(self) -> None:
+        """Стирает прогресс. Товары и кейсы — это настройка, они остаются."""
         with self.transaction():
-            for table in ("stats", "achievements", "history"):
+            for table in PROGRESS_TABLES:
                 self._db.execute(f"DELETE FROM {table}")

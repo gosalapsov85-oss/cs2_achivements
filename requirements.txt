@@ -1,3 +1,4 @@
 Flask>=3.0,<4
 PyQt6>=6.6,<7
+PyQt6-WebEngine>=6.6,<7
 pynput>=1.7.7,<2

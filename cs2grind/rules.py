@@ -1,13 +1,16 @@
 """Экономика и достижения: превращает игровые факты в кредиты и карточки."""
 from __future__ import annotations
 
+import random
 from collections import Counter
 from typing import Callable
 
+from . import missions
 from .achievements import GRIND, RARE, RARE_BY_ID, TIERS
 from .config import Config
 from .events import (
-    PISTOLS, SNIPERS, Clutch, Death, Defuse, Fact, Kill, MatchWin, Mvp, Plant, RoundEnd, RoundStart,
+    PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
+    Plant, RoundEnd, RoundStart,
 )
 from .storage import Store
 
@@ -22,6 +25,10 @@ class Rules:
         self._publish = publish
         self._outbox: list[dict] = []
         self.session: Counter[str] = Counter()
+        # Вне матча (kind == "") правила полные: так работают кнопки debug.
+        self.mode = MatchMode()
+        self.mission: missions.ActiveMission | None = None
+        self._last_mission = ""
         self._start_round(RoundStart())
 
     def _start_round(self, fact: RoundStart) -> None:
@@ -45,11 +52,22 @@ class Rules:
         except Exception:
             self.session = before  # база откатилась, сессия должна совпадать с ней
             raise
+        self.flush()
+
+    def flush(self) -> None:
         for event in self._outbox:  # показываем только то, что уже сохранено
             self._publish(event)
+        self._outbox = []
 
     def _dispatch(self, fact: Fact) -> None:
         eco = self._config.section("economy")
+        if isinstance(fact, MatchMode):
+            self.mode = fact
+            self._end_mission()
+            return
+        if self.mode.kind not in ("", "match") and not isinstance(fact, RoundStart):
+            self._side_mode(fact, eco["side_modes"].get(self.mode.kind, 0))
+            return
         match fact:
             case Kill():
                 self._on_kill(fact, eco)
@@ -58,6 +76,10 @@ class Rules:
                 self.session["streak"] = 0
             case RoundStart():
                 self._start_round(fact)
+                if fact.fresh:
+                    if self.mission and self.mission.spec["scope"] == "round":
+                        self._end_mission()
+                    self._maybe_drop_mission()
             case RoundEnd(won=won, hp=hp):
                 self._count("rounds")
                 if won:
@@ -68,6 +90,12 @@ class Rules:
             case MatchWin():
                 self._credit(eco["match_win"], "Победа в матче")
                 self._count("match_wins")
+                streak = self._store.add_stat("win_streak")
+                if streak > 1:  # со второй победы подряд, рост ограничен пятью ступенями
+                    self._credit(eco["win_streak"] * min(streak - 1, 5), f"Серия побед: {streak}")
+            case MatchLoss():
+                self._count("match_losses")
+                self._store.set_stat("win_streak", 0)
             case Mvp():
                 self._count("mvps")
                 self._credit(eco["mvp"], "MVP раунда")
@@ -88,6 +116,52 @@ class Rules:
                 self._count("clutches")
                 if versus >= 5:
                     self._unlock_rare("lone_hero")
+        self._advance_mission(fact)
+        if isinstance(fact, (MatchWin, MatchLoss)):
+            self._end_mission()
+
+    def _side_mode(self, fact: Fact, per_kill: int) -> None:
+        """DM, мастерская и прочее: только плата за убийство, без ачивок и общей статистики."""
+        if per_kill <= 0:
+            return
+        if isinstance(fact, Kill):
+            self.session["kills"] += 1
+            self.session["streak"] += 1
+            self.session["headshots"] += fact.headshot
+            self._credit(per_kill, "Убийство в DM" if self.mode.kind == "deathmatch" else "Убийство")
+        elif isinstance(fact, Death):
+            self.session["deaths"] += 1
+            self.session["streak"] = 0
+
+    # ---------- задания ----------
+    def _maybe_drop_mission(self) -> None:
+        cfg = self._config.section("missions")
+        if self.mission or not cfg["enabled"] or not self.mode.competitive:
+            return
+        if random.random() * 100 < cfg["drop_chance"]:
+            self.give_mission()
+
+    def give_mission(self) -> None:
+        self.mission = missions.draw(self._config.section("missions"), self._last_mission)
+        if self.mission:
+            self._last_mission = self.mission.spec["id"]
+            self._outbox.append({"type": "mission", "state": "new", **self.mission.view()})
+
+    def _advance_mission(self, fact: Fact) -> None:
+        mission = self.mission
+        if not mission or mission.spec["metric"] not in missions.matching_metrics(fact):
+            return
+        mission.progress += 1
+        if mission.progress >= mission.spec["target"]:
+            self.mission = None
+            self._count("missions")
+            self._outbox.append({"type": "mission", "state": "done", **mission.view()})
+            self._credit(mission.spec["reward"], f"Задание: {mission.spec['title']}")
+
+    def _end_mission(self) -> None:
+        if self.mission:
+            self._outbox.append({"type": "mission", "state": "failed", **self.mission.view()})
+            self.mission = None
 
     def _on_kill(self, kill: Kill, eco: dict) -> None:
         self._credit(eco["kill"], "Убийство")
@@ -99,11 +173,10 @@ class Rules:
         if kill.headshot:
             self._credit(eco["headshot"], "Хедшот")
             self._count("headshots")
+        self._credit(eco["weapons"].get(kill.weapon, 0), f"Оружие: {WEAPONS.get(kill.weapon, kill.weapon)}")
         if kill.weapon == "knife":
-            self._credit(eco["knife"], "Убийство ножом")
             self._count("knife_kills")
         elif kill.weapon == "taser":
-            self._credit(eco["zeus"], "Убийство из Zeus")
             self._count("zeus_kills")
         elif kill.weapon == "inferno":
             self._count("molotov_kills")
@@ -156,7 +229,7 @@ class Rules:
         self.session[key] += 1
         value = self._store.add_stat(key)
         thresholds = self._config.section("achievements")["tiers"].get(key)
-        if not thresholds:
+        if not thresholds or key in self._config.section("achievements")["disabled"]:
             return
         grind = next(item for item in GRIND if item.id == key)
         rewards = self._config.section("achievements")["tier_rewards"]
@@ -164,7 +237,7 @@ class Rules:
             if value >= need and self._store.unlock(key, index + 1):
                 self._announce({
                     "id": key, "title": grind.title, "description": f"{grind.unit}: {need}",
-                    "style": TIERS[index], "reward": rewards[index],
+                    "style": TIERS[index], "icon": grind.icon, "reward": rewards[index],
                 })
 
     def _credit(self, amount: int, reason: str) -> None:
@@ -175,11 +248,14 @@ class Rules:
         self._outbox.append({"type": "credit", "amount": amount, "reason": reason, "balance": balance})
 
     def _unlock_rare(self, achievement: str) -> None:
+        cfg = self._config.section("achievements")
+        if achievement in cfg["disabled"]:
+            return
         if self._store.unlock(achievement):
             item = RARE_BY_ID[achievement]
             self._announce({
                 "id": item.id, "title": item.title, "description": item.description, "style": item.rarity,
-                "reward": self._config.section("achievements")["rarity_rewards"][item.rarity],
+                "icon": item.icon, "reward": cfg["rewards"][item.id],
             })
 
     def _announce(self, card: dict) -> None:
@@ -188,6 +264,7 @@ class Rules:
 
     def reset(self) -> None:
         self._store.reset()
+        self.mission = None
         self.session.clear()
         self._start_round(RoundStart(0, self._multi))
 
@@ -195,7 +272,8 @@ class Rules:
     def snapshot(self) -> dict:
         with self._store.lock:
             stats, unlocked = self._store.stats(), self._store.unlocked()
-            session = dict(self.session)
+            session, mission = dict(self.session), self.mission
+            stats["credits"] = self._store.earned()
         cfg = self._config.section("achievements")
         grind = []
         for item in GRIND:
@@ -205,19 +283,22 @@ class Rules:
             done = tier >= len(thresholds)
             target = thresholds[-1] if done else thresholds[tier]
             grind.append({
-                "id": item.id, "title": item.title, "unit": item.unit, "value": value, "tier": tier,
+                "id": item.id, "title": item.title, "unit": item.unit, "icon": item.icon,
+                "enabled": item.id not in cfg["disabled"], "value": value, "tier": tier,
                 "tier_name": TIERS[tier - 1] if tier else None, "target": target, "done": done,
                 "next_reward": 0 if done else cfg["tier_rewards"][tier],
                 "progress": 1.0 if done else min(1.0, value / max(target, 1)), "thresholds": thresholds,
             })
         rare = [{
             "id": item.id, "title": item.title, "description": item.description, "rarity": item.rarity,
-            "note": item.note, "reward": cfg["rarity_rewards"][item.rarity],
+            "note": item.note, "icon": item.icon, "reward": cfg["rewards"][item.id],
+            "enabled": item.id not in cfg["disabled"],
             "unlocked_at": unlocked.get((item.id, 0)),
         } for item in RARE]
-        open_items = [g for g in grind if not g["done"]]
+        open_items = [g for g in grind if g["enabled"] and not g["done"]]
         nearest = max(open_items, key=lambda g: (g["progress"], g["value"] - g["target"]), default=None)
         return {
             "balance": stats.pop("balance", 0), "stats": stats, "session": session,
             "grind": grind, "rare": rare, "nearest": nearest,
+            "mission": mission.view() if mission else None,
         }

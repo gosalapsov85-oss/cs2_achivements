@@ -13,10 +13,11 @@ from typing import Any, Callable
 
 from .config import Config
 from .events import (
-    Clutch, Death, Defuse, Fact, Kill, MatchWin, Mvp, Plant, RoundEnd, RoundStart, normalize_weapon,
+    Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp, Plant, RoundEnd, RoundStart, normalize_weapon,
 )
 from .logparser import LogAction, LogKill, LogStatus
 
+COMPETITIVE = {"competitive", "scrimcomp2v2", "scrimcomp5v5"}
 CREDIT_TTL = 5.0          # сколько ждём строку лога для убийства, засчитанного по GSI
 ROUND_END_DELAY = 1.0     # даём логу дописать последние убийства раунда
 FIRE_WINDOW = 1.5         # выстрел считается причиной убийства
@@ -82,6 +83,8 @@ class Tracker:
         self._own: _Own | None = None
         self._team = ""
         self._mode = ""
+        self._sent_mode = None
+        self._round_started_at = -1e9
         self._map_phase: str | None = None
         self._round_phase: str | None = None
         self._bomb: str | None = None
@@ -111,6 +114,14 @@ class Tracker:
             return self._config.section("tracking")["count_warmup"]
         return self._map_phase is not None
 
+    def _reward_kind(self) -> str:
+        if "workshop" in self.map_name.lower():
+            return "workshop"
+        if self._is_round_mode():
+            return "match"
+        # GSI не сообщает, боты против нас или люди: матч с ботами оплачивается как обычный.
+        return "deathmatch" if self._mode == "deathmatch" else "other"
+
     def _is_round_mode(self) -> bool:
         return self._mode in self._config.section("tracking")["round_modes"]
 
@@ -137,6 +148,7 @@ class Tracker:
                 self._flush(now)
                 self.map_name = ""
                 self._reset_match()
+                self._emit(MatchMode())
             return
 
         phase = map_.get("phase")
@@ -151,6 +163,10 @@ class Tracker:
             self.map_name = str(map_.get("name") or "?")
         self._scores = scores
         self._mode = str(map_.get("mode") or "")
+        mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE)
+        if mode != self._sent_mode:
+            self._sent_mode = mode
+            self._emit(mode)
 
         provider, player = _dict(payload.get("provider")), _dict(payload.get("player"))
         steamid = str(provider.get("steamid") or "")
@@ -172,8 +188,9 @@ class Tracker:
             ct = _int(_dict(map_.get("team_ct")).get("score"), 0)
             t = _int(_dict(map_.get("team_t")).get("score"), 0)
             mine, other = (ct, t) if self._team == "CT" else (t, ct)
-            if self._team and mine > other:
-                self._deferred.append((now + ROUND_END_DELAY, lambda: self._emit(MatchWin())))
+            if self._team and mine != other:
+                result = MatchWin() if mine > other else MatchLoss()
+                self._deferred.append((now + ROUND_END_DELAY, lambda: self._emit(result)))
         if previous_phase == "warmup" and phase != "warmup":
             self._start_round(now)
 
@@ -324,11 +341,14 @@ class Tracker:
             self._deferred.append((now + ROUND_END_DELAY, lambda: self._finish_round(won, hp, now)))
 
     def _start_round(self, now: float) -> None:
+        if self._round_started_at == now:  # конец разминки и freezetime в одном пакете
+            return
+        self._round_started_at = now
         self._flush(now)
         self._round = _Round()
         self._defused_at = self._c4_at = -1e9
         self._score_bonus = (-1e9, 0)
-        self._emit(RoundStart(0, self._is_round_mode()))
+        self._emit(RoundStart(0, self._is_round_mode(), fresh=True))
 
     def _finish_round(self, won: bool, hp: int, ended_at: float) -> None:
         self._emit(RoundEnd(won, hp))

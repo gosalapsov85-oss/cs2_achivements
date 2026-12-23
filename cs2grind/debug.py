@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .achievements import RARE
-from .events import Clutch, Death, Defuse, Fact, Kill, MatchWin, Mvp, Plant, RoundEnd, RoundStart
+from .events import Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchWin, Mvp, Plant, RoundEnd, RoundStart
 
 
 def _ace() -> list[Fact]:
@@ -18,6 +18,8 @@ SCENARIOS: dict[str, tuple[str, list[Fact]]] = {
     "death": ("Смерть", [Death()]),
     "round_win": ("Победа в раунде", [RoundEnd(True, 100), RoundStart()]),
     "match_win": ("Победа в матче", [MatchWin()]),
+    "match_loss": ("Поражение", [MatchLoss()]),
+    "m249": ("M249", [Kill("m249")]),
     "mvp": ("MVP", [Mvp()]),
     "plant": ("Плант", [Plant()]),
     "defuse": ("Дефьюз", [Defuse()]),
@@ -44,6 +46,7 @@ def preview(style: str) -> dict:
     item = next((r for r in RARE if r.rarity == style), None)
     return {
         "type": "achievement", "id": "preview", "style": style, "reward": 0,
+        "icon": item.icon if item else "death-skull",
         "title": item.title if item else "Охотник",
         "description": item.description if item else "Пробная карточка",
     }
