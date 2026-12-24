@@ -6,7 +6,7 @@ import time
 
 from .config import Config
 from .events import WEAPONS
-from .money import money
+from .money import floor_money, money
 from .storage import Store
 
 MAX_LEVEL = 100
@@ -35,6 +35,20 @@ class Levels:
     def enabled(self) -> bool:
         return self._config.section("levels")["enabled"]
 
+    def boost(self) -> int:
+        """Прибавка ко всему заработку в игре, %: растёт на каждом десятом уровне."""
+        return self._store.stat("level") // 10 * self._config.section("levels")["boost"] if self.enabled() else 0
+
+    def boosted(self, amount: float) -> int | float:
+        """Прибавка от 0,1 меньше десятой: копим остаток, чтобы и в мастерской она не терялась."""
+        percent = self.boost()
+        if not percent:
+            return amount
+        exact = amount * percent / 100 + self._store.stat("boost_rest")
+        extra = floor_money(exact)
+        self._store.set_stat("boost_rest", max(0, round(exact - extra, 4)))
+        return money(amount + extra)
+
     def gain(self, amount: float) -> None:
         if self.enabled() and amount > 0:
             self._store.add_stat("xp", money(amount))
@@ -45,7 +59,8 @@ class Levels:
         reached, paid = position(self._store.stat("xp"), self.steps())[0], max(1, self._store.stat("level"))
         for level in range(paid + 1, reached + 1):
             card = self._card(level) if cfg["card_every"] and level % cfg["card_every"] == 0 else None
-            out.append({"type": "level", "level": level, "reward": money(cfg["reward"] + cfg["reward_step"] * level), "card": card})
+            out.append({"type": "level", "level": level, "reward": money(cfg["reward"] + cfg["reward_step"] * level), "card": card,
+                        "boost": level // 10 * cfg["boost"] if level % 10 == 0 else 0})
         if out:
             self._store.set_stat("level", reached)
         return out
@@ -66,7 +81,7 @@ class Levels:
     def view(self) -> dict:
         steps, xp = self.steps(), self._store.stat("xp")
         level, have, need = position(xp, steps)
-        return {"enabled": self.enabled(), "xp": xp, "level": level, "have": have, "need": need, "max": MAX_LEVEL, "steps": steps}
+        return {"enabled": self.enabled(), "xp": xp, "level": level, "have": have, "need": need, "max": MAX_LEVEL, "steps": steps, "boost": self.boost()}
 
 
 def position(xp: float, steps: list[int]) -> tuple[int, float, int]:

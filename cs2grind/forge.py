@@ -1,4 +1,4 @@
-"""Прокачка оружия: 10 уровней, каждый прибавляет 0,1 к награде за убийство, на десятом она удваивается."""
+"""Прокачка оружия: 10 уровней за убийства из него. Каждый прибавляет 0,1 к награде за убийство, на десятом она удваивается."""
 from __future__ import annotations
 
 from .config import Config
@@ -18,44 +18,64 @@ GROUPS = (
 KNOWN = {weapon for _, group in GROUPS for weapon in group}
 
 
-class ForgeError(ValueError):
-    pass
-
-
 class Forge:
     def __init__(self, config: Config, store: Store):
         self._config, self._store = config, store
+        self._refund()
 
-    def levels(self) -> dict[str, int]:
-        return self._store.game("forge") or {}
+    def _refund(self) -> None:
+        """В 0.4.0 уровни покупались. Теперь они за убийства, потраченное возвращаем один раз."""
+        if self._store.game("forge") is None:
+            return
+        with self._store.transaction():
+            spent = self._store.spent("forge")
+            if spent > 0:
+                self._store.add_credits(spent, "Возврат за прокачку оружия", "forge")
+            self._store.save_game("forge", None)
+
+    def needs(self) -> list[int]:
+        """Сколько убийств нужно на каждый из десяти уровней."""
+        cfg = self._config.section("forge")
+        first, last = cfg["first_kills"], cfg["last_kills"]
+        return [max(1, int(first * (last / first) ** (n / (MAX - 1)) / 10 + 0.5) * 10 if first >= 10 else round(first * (last / first) ** (n / (MAX - 1)))) for n in range(MAX)]
+
+    def _done(self) -> dict[str, float]:
+        return self._store.game("guns") or {}
 
     def bonus(self, weapon: str) -> float:
         """Сколько прибавить к награде: 0.3 — это +30%."""
-        level = self.levels().get(weapon, 0)
-        return 0.0 if not level else level * self._config.section("forge")["step"]
+        return progress(self._done().get(weapon, 0), self.needs())[0] * self._config.section("forge")["step"]
 
-    def costs(self) -> list[int]:
-        cfg = self._config.section("forge")
-        grow = (cfg["last"] / cfg["first"]) ** (1 / (MAX - 1))
-        return [int(cfg["first"] * grow**n / 50 + 0.5) * 50 for n in range(MAX)]
-
-    def upgrade(self, weapon: str) -> dict:
-        if weapon not in KNOWN:
-            raise ForgeError("Такого оружия нет")
-        with self._store.transaction():
-            levels = self.levels()
-            level = levels.get(weapon, 0)
-            if level >= MAX:
-                raise ForgeError("Уже максимум")
-            price = self.costs()[level]
-            self._store.spend(price, f"Прокачка: {WEAPONS[weapon]}, уровень {level + 1}", "forge")
-            self._store.save_game("forge", {**levels, weapon: level + 1})
-        return {"weapon": weapon, "name": WEAPONS[weapon], "level": level + 1, "price": price}
+    def kill(self, weapon: str, kind: str) -> int | None:
+        """Засчитывает убийство. Возвращает новый уровень, если он взят."""
+        worth = self._config.section("forge")["worth"].get(kind, 0)
+        if weapon not in KNOWN or not worth:
+            return None
+        done, needs = self._done(), self.needs()
+        before = done.get(weapon, 0)
+        after = round(before + worth, 2)
+        self._store.save_game("guns", {**done, weapon: after})
+        level = progress(after, needs)[0]
+        return level if level > progress(before, needs)[0] else None
 
     def view(self) -> dict:
-        levels = self.levels()
+        done, needs, cfg = self._done(), self.needs(), self._config.section("forge")
+
+        def row(weapon: str) -> dict:
+            level, have, need = progress(done.get(weapon, 0), needs)
+            return {"id": weapon, "name": WEAPONS[weapon], "level": level, "have": have, "need": need, "kills": done.get(weapon, 0)}
+
         return {
-            "costs": self.costs(), "step": self._config.section("forge")["step"], "max": MAX,
-            "groups": [{"title": title, "weapons": [{"id": w, "name": WEAPONS[w], "level": levels.get(w, 0)} for w in group]} for title, group in GROUPS],
+            "needs": needs, "step": cfg["step"], "max": MAX, "worth": cfg["worth"],
+            "groups": [{"title": title, "weapons": [row(w) for w in group]} for title, group in GROUPS],
             "cards": [describe(card) for card in self._store.cards()],
         }
+
+
+def progress(kills: float, needs: list[int]) -> tuple[int, float, int]:
+    """Убийства -> (уровень, набрано до следующего, нужно)."""
+    for level, need in enumerate(needs):
+        if kills < need:
+            return level, round(kills, 2), need
+        kills = round(kills - need, 2)
+    return MAX, needs[-1], needs[-1]

@@ -117,9 +117,9 @@ input[type=range] { padding: 0; box-shadow: none; background: none; accent-color
 .bench-art { color: var(--text); }
 .bench-info { display: grid; gap: 16px; justify-items: start; } .bench-info h2, .bench-info p { margin: 0; }
 .bench-rate { display: flex; align-items: baseline; gap: 12px; } .bench-rate b { font: 900 72px/.8 var(--display); } .bench-rate span { color: var(--muted); }
-.bench-buy { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .bench-buy span { color: var(--muted); }
+.bench-next { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; } .bench-next strong { font-size: 20px; } .bench-next span { color: var(--muted); }
 .pips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; width: 100%; }
-.pips i { height: 7px; background: var(--raised); } .pips i.on { background: var(--accent); }
+.pips i { height: 7px; background: var(--raised); } .pips u { display: block; height: 100%; background: var(--accent); }
 .bench .pips i { height: 14px; }
 .guns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 46%), 1fr)); gap: 10px; }
 .page .gun { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px 8px; padding: 16px 16px 14px; text-align: left; background: var(--panel); color: var(--text); border-radius: var(--radius); min-width: 0; }

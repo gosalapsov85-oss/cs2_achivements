@@ -44,11 +44,11 @@ function matchRow(m, act) {
     mode, confirmButton("Убрать", "Точно?", () => act(`/api/profile/matches/${m.id}`, "DELETE"), "quiet small"));
 }
 
-function levelBar({ level, have, need, max }) {
+function levelBar({ level, have, need, max, boost }) {
   const bar = el("i");
   bar.style.width = `${Math.min(100, have / need * 100)}%`;
   return el("div", { className: "xp" }, el("b", { "aria-label": `Уровень ${level}` }, level), el("div", {},
-    el("div", { className: "xp-text" }, el("strong", {}, level >= max ? "Максимальный уровень" : `До ${level + 1} уровня ${num(Math.max(0.1, Math.round((need - have) * 10) / 10))} XP`), el("span", {}, `${num(have)} / ${num(need)}`)),
+    el("div", { className: "xp-text" }, el("strong", {}, level >= max ? "Максимальный уровень" : `До ${level + 1} уровня ${num(Math.max(0.1, Math.round((need - have) * 10) / 10))} XP`), el("span", {}, `${num(have)} / ${num(need)}${boost ? `, заработок +${boost}%` : ""}`)),
     el("div", { className: "xp-bar", role: "progressbar", "aria-valuenow": Math.round(have / need * 100) }, bar)));
 }
 

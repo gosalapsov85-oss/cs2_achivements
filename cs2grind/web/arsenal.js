@@ -1,40 +1,33 @@
-// Арсенал: прокачка оружия за кредиты и карточки за уровни.
-import { api, burst, confirmButton, el, fail, fill, num, sound } from "./ui.js";
-import { app } from "./app.js";
+// Арсенал: прокачка оружия за убийства и карточки за уровни.
+import { api, el, fill } from "./ui.js";
 import { skinArt, weaponArt } from "./weapons.js";
 
 const times = (level, step) => `×${(Math.round((1 + level * step) * 100) / 100).toLocaleString("ru-RU")}`;
+const count = (value) => value.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 let picked = null;
 
 export async function arsenalView(root) { draw(root, await api("/api/arsenal")); }
 
 function draw(root, data) {
-  const all = data.groups.flatMap((group) => group.weapons), balance = app.state.balance;
-  if (!all.some((w) => w.id === picked)) picked = [...all].sort((a, b) => b.level - a.level)[0].id;
-  const now = all.find((w) => w.id === picked), full = now.level >= data.max, price = data.costs[now.level];
+  const all = data.groups.flatMap((group) => group.weapons);
+  if (!all.some((w) => w.id === picked)) picked = [...all].sort((a, b) => b.kills - a.kills)[0].id;
+  const now = all.find((w) => w.id === picked), full = now.level >= data.max;
   const again = () => { const y = scrollY; draw(root, data); scrollTo(0, y); };
-  const pips = (level) => el("div", { className: "pips", role: "img", "aria-label": `Уровень ${level} из ${data.max}` }, data.costs.map((_, i) => el("i", { className: i < level ? "on" : "" })));
-  const upgrade = confirmButton(`Улучшить за ${num(price)}`, "Точно улучшить?", async () => {
-    try {
-      const next = await api(`/api/arsenal/${now.id}`, "POST");
-      sound.buy();
-      app.setBalance(next.balance);
-      draw(root, next);
-      const box = root.querySelector(".bench-art")?.getBoundingClientRect();
-      if (box) burst(box.left + box.width / 2, box.top + box.height / 2, ["#ffb224", "#ffffff", "#ff7a2f"], 90, 14);
-    } catch (error) { fail(error); }
-  }, "primary");
+  const pips = (w) => el("div", { className: "pips", role: "img", "aria-label": `Уровень ${w.level} из ${data.max}` }, data.needs.map((_, i) => {
+    const part = el("u");
+    part.style.width = `${i < w.level ? 100 : i === w.level ? w.have / w.need * 100 : 0}%`;
+    return el("i", {}, part);
+  }));
   fill(root, el("h1", {}, "Арсенал"),
     el("section", { className: "bench" }, el("div", { className: "bench-art" }, weaponArt(now.id)),
       el("div", { className: "bench-info" }, el("h2", {}, now.name), el("div", { className: "bench-rate" }, el("b", {}, times(now.level, data.step)), el("span", {}, "к награде за убийство")),
-        pips(now.level),
-        full ? el("p", { className: "good-text" }, "Прокачано до конца.")
-          : balance >= price ? el("div", { className: "bench-buy" }, upgrade, el("span", {}, `Станет ${times(now.level + 1, data.step)}`))
-            : el("p", { className: "muted" }, `Следующий уровень ${times(now.level + 1, data.step)} стоит ${num(price)}. Осталось накопить ${num(Math.ceil((price - balance) * 10) / 10)}.`))),
-    el("p", { className: "muted" }, "Множитель действует в матчах и в DM: на само убийство, хедшот и надбавку за оружие. В мастерской не работает."),
+        pips(now),
+        full ? el("p", { className: "good-text" }, `Прокачано до конца. Убийств: ${count(now.kills)}`)
+          : el("div", { className: "bench-next" }, el("strong", {}, `${count(now.have)} / ${count(now.need)} убийств`), el("span", {}, `и станет ${times(now.level + 1, data.step)}`)))),
+    el("p", { className: "muted" }, `Уровень растёт сам от убийств из этого оружия. Убийство в матче идёт за ${count(data.worth.match)}, в DM за ${count(data.worth.deathmatch)}, в мастерской за ${count(data.worth.workshop)}. Множитель работает в матчах и DM.`),
     data.groups.map((group) => el("section", {}, el("h2", {}, group.title), el("div", { className: "guns" }, group.weapons.map((w) => {
       const button = el("button", { type: "button", className: `gun${w.level >= data.max ? " full" : ""}`, onclick: () => { picked = w.id; again(); if (scrollY > 260) scrollTo({ top: 0, behavior: "smooth" }); } },
-        weaponArt(w.id), el("strong", {}, w.name), el("b", {}, w.level ? times(w.level, data.step) : ""), pips(w.level));
+        weaponArt(w.id), el("strong", {}, w.name), el("b", {}, w.level ? times(w.level, data.step) : ""), pips(w));
       button.setAttribute("aria-pressed", w.id === picked);
       return button;
     })))),

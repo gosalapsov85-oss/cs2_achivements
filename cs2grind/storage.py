@@ -187,6 +187,9 @@ class Store:
             raise NotEnoughCredits
         return self.add_credits(-amount, reason, kind)
 
+    def spent(self, kind: str) -> int | float:
+        return money(-self._rows("SELECT COALESCE(SUM(amount), 0) AS total FROM history WHERE kind = ?", (kind,))[0]["total"])
+
     def earned(self) -> int:
         """Заработано в игре: выигрыши кейсов сюда не входят."""
         with self.lock:

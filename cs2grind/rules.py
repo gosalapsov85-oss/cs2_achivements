@@ -39,7 +39,7 @@ class Rules:
         self.daily = Daily(config, store)
         self.profile = Profile(config, store)
         self.levels, self.forge = Levels(config, store), Forge(config, store)
-        self._last_weapon = ""
+        self._kill_bonus: float = 0  # прибавка последнего убийства: хедшот может прийти отдельно
         self._dm_price: float = 0  # сколько стоило последнее убийство в DM: хедшот приходит и отдельным пакетом
         # Вне матча (kind == "") правила полные: так работают кнопки debug.
         self.mode = MatchMode()
@@ -139,7 +139,7 @@ class Rules:
                 self._on_kill(fact, eco)
             case Headshot():
                 self._credit(eco["headshot"], "Хедшот")
-                self._forge_bonus(self._last_weapon, eco["headshot"])
+                self._forge_bonus(eco["headshot"])
                 self._count("headshots")
                 self._headshot_row += 1
                 if self._multi and self._headshot_row >= 3:
@@ -208,6 +208,8 @@ class Rules:
             side["headshots"] += fact.headshot
             self._gain_xp(self.mode.kind)
             self._pay_levels()  # раундов тут нет, поэтому сразу
+            bonus = self.forge.bonus(fact.weapon)
+            self._train(fact.weapon, self.mode.kind)
             if self.mode.kind == "workshop" and self.daily.applies(self.mode.map):
                 amount, reason, reached = self.daily.kill(per_kill)
                 self._credit(amount, reason)
@@ -217,7 +219,7 @@ class Rules:
             if self.mode.kind == "deathmatch":
                 eco = self._config.section("economy")
                 base = per_kill + eco["dm_weapons"].get(fact.weapon, 0) if per_kill else 0
-                self._dm_price = base * (1 + self.forge.bonus(fact.weapon))
+                self._dm_price = base * (1 + bonus)
                 extra = self._dm_price * eco["dm_headshot"] / 100 if fact.headshot else 0
                 name = WEAPONS.get(fact.weapon) if self._dm_price > per_kill else ""
                 # Половинка десятой округляется в пользу игрока: 1,5 с хедшотом даёт 2,3.
@@ -255,8 +257,9 @@ class Rules:
         if mission.progress >= mission.spec["target"]:
             self.mission = None
             self._count("missions")
-            self._outbox.append({"type": "mission", "state": "done", **mission.view()})
-            self._credit(mission.spec["reward"], f"Задание: {mission.spec['title']}")
+            card = {"type": "mission", "state": "done", **mission.view()}
+            self._outbox.append(card)
+            card["reward"] = self._credit(mission.spec["reward"], f"Задание: {mission.spec['title']}")
 
     def _end_mission(self) -> None:
         if self.mission:
@@ -270,14 +273,20 @@ class Rules:
     def _pay_levels(self) -> None:
         for event in self.levels.settle():
             self._outbox.append(event)
-            self._credit(event["reward"], f"Уровень {event['level']}")
+            event["reward"] = self._credit(event["reward"], f"Уровень {event['level']}")
 
-    def _forge_bonus(self, weapon: str, paid: float) -> None:
+    def _train(self, weapon: str, kind: str) -> None:
+        level = self.forge.kill(weapon, kind)
+        if level:
+            self._outbox.append({"type": "notice", "title": f"{WEAPONS[weapon]}: уровень {level}", "label": "Оружие прокачано", "icon": "crossed-pistols"})
+
+    def _forge_bonus(self, paid: float) -> None:
         """Прокачка умножает награду за само убийство: базу, хедшот и надбавку за оружие."""
-        self._credit(paid * self.forge.bonus(weapon) + 1e-6, f"Прокачка: {WEAPONS.get(weapon, weapon)}")
+        self._credit(paid * self._kill_bonus + 1e-6, "Прокачка оружия")
 
     def _on_kill(self, kill: Kill, eco: dict) -> None:
-        self._last_weapon = kill.weapon
+        self._kill_bonus = self.forge.bonus(kill.weapon)
+        self._train(kill.weapon, "match")
         self._gain_xp("match")
         self._credit(eco["kill"], "Убийство")
         self._count("kills")
@@ -289,7 +298,7 @@ class Rules:
             self._credit(eco["headshot"], "Хедшот")
             self._count("headshots")
         self._credit(eco["weapons"].get(kill.weapon, 0), f"Оружие: {WEAPONS.get(kill.weapon, kill.weapon)}")
-        self._forge_bonus(kill.weapon, eco["kill"] + eco["headshot"] * kill.headshot + eco["weapons"].get(kill.weapon, 0))
+        self._forge_bonus(eco["kill"] + eco["headshot"] * kill.headshot + eco["weapons"].get(kill.weapon, 0))
         if kill.weapon == "knife":
             self._count("knife_kills")
         elif kill.weapon == "taser":
@@ -356,13 +365,16 @@ class Rules:
                     "style": TIERS[index], "icon": grind.icon, "reward": rewards[index],
                 })
 
-    def _credit(self, amount: float, reason: str) -> None:
+    def _credit(self, amount: float, reason: str) -> int | float:
+        """Возвращает, сколько начислено вместе с прибавкой за уровень игрока."""
         amount = money(amount)
         if amount <= 0:
-            return
+            return 0
+        amount = self.levels.boosted(amount)
         balance = self.store.add_credits(amount, reason)
         self.session["credits"] = money(self.session["credits"] + amount)
         self._outbox.append({"type": "credit", "amount": amount, "reason": reason, "balance": balance})
+        return amount
 
     def _unlock_rare(self, achievement: str) -> None:
         cfg = self._config.section("achievements")
@@ -376,8 +388,9 @@ class Rules:
             })
 
     def _announce(self, card: dict) -> None:
-        self._outbox.append({"type": "achievement", **card})
-        self._credit(card["reward"], f"Достижение «{card['title']}»")
+        event = {"type": "achievement", **card}
+        self._outbox.append(event)
+        event["reward"] = self._credit(card["reward"], f"Достижение «{card['title']}»")
 
     def reset(self) -> None:
         self.store.reset()

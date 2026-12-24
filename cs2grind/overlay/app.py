@@ -210,9 +210,9 @@ class Overlay(QObject):
                 "label": "Похоже на накрутку" if minutes else "Дальше не считаем", "description": event["reason"], "sound": "notice",
             })
         elif kind == "level":
-            card = event["card"]
+            card, boost = event["card"], f"Заработок теперь +{event['boost']}%" if event["boost"] else ""
             self.popups.push({
-                "style": card["rarity_style"] if card else "mission", "icon": "laurels-trophy", "title": f"Уровень {event['level']}", "reward": event["reward"], "label": "Новый уровень",
+                "style": card["rarity_style"] if card else "mission", "icon": "laurels-trophy", "title": f"Уровень {event['level']}", "reward": event["reward"], "label": boost or "Новый уровень",
                 "description": f"Карточка: {card['name']} «{card['finish_name']}»" if card else "Кредиты уже на балансе", "sound": "tier",
             })
         elif kind == "achievement" and self._cards_on():

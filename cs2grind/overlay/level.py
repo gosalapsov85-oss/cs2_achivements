@@ -165,4 +165,6 @@ class LevelWindow(MovableWindow):
         p.setFont(font(FACE, 17))
         p.setPen(QColor(MUTED))
         p.drawText(QRectF(128, 61, advance(FACE, 17, small) + 6, 20), LEFT, small)
+        if self._view["boost"]:
+            p.drawText(QRectF(300, 61, WIDTH - 336, 20), RIGHT, f"заработок +{self._view['boost']}%")
         p.end()

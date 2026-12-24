@@ -68,13 +68,14 @@ DEFAULTS: dict[str, Any] = {
         "brink_hp": 10,
         "eco_money": 2000,
     },
-    # Прокачка оружия: цена первого и десятого уровня, между ними растёт на один и тот же процент.
-    "forge": {"first": 1000, "last": 15000, "step": 0.1},
+    # Прокачка оружия: убийства на первый и на десятый уровень. worth: за сколько считается убийство в каждом режиме.
+    "forge": {"first_kills": 100, "last_kills": 1500, "step": 0.1, "worth": {"match": 1, "deathmatch": 0.1, "workshop": 0.01}},
     # Уровень игрока. first и last — опыт на первый и на последний уровень; 500 — это 50 убийств в матчах.
     "levels": {
         "enabled": True, "xp": {"match": 10, "deathmatch": 1, "workshop": 0.1}, "mvp": 50, "first": 500, "last": 50000,
         "reward": 50, "reward_step": 10,  # кредиты за уровень: reward + reward_step * уровень
-        "card_every": 5, "show_round": True, "show_tab": True, "seconds": 5, "size": 100, "x": 0.5, "y": 0.93,
+        "card_every": 5, "boost": 10,  # boost: % ко всему заработку в игре за каждые 10 уровней
+        "show_round": True, "show_tab": True, "seconds": 5, "size": 100, "x": 0.5, "y": 0.93,
     },
     "missions": {"enabled": True, "drop_chance": 35, "pool": DEFAULT_POOL},
     "antifarm": {

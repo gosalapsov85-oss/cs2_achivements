@@ -167,7 +167,7 @@ source.onmessage = async (message) => {
   if (event.type === "achievement" && !inGame) toast(event.title, { text: event.description, color: `var(--${event.style})`, art: event.icon,
     label: `${STYLE[event.style]}${event.reward ? `, +${num(event.reward)}` : ""}` });
   if (event.type === "mission" && !inGame && event.state !== "failed") toast(event.title, { art: "on-target", label: event.state === "new" ? `Новое задание, ${event.scope_label}` : "Задание выполнено", text: `+${num(event.reward)}` });
-  if (event.type === "level" && !inGame) toast(`Уровень ${event.level}`, { label: `Новый уровень, +${num(event.reward)}`, text: event.card ? `Карточка: ${event.card.name} «${event.card.finish_name}»` : "", art: "laurels-trophy" });
+  if (event.type === "level" && !inGame) toast(`Уровень ${event.level}`, { label: event.boost ? `Заработок теперь +${event.boost}%` : `Новый уровень, +${num(event.reward)}`, text: event.card ? `Карточка: ${event.card.name} «${event.card.finish_name}»` : "", art: "laurels-trophy" });
   if (event.type === "notice" && !inGame) toast(event.title, { label: event.label, art: event.icon });
   if (event.type === "quick") { // исход покажет экран в игре; в браузере скажем о нём, когда докрутится
     const { won, win, stake, seconds } = event.spin;
