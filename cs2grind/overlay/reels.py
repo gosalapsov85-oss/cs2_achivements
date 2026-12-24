@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import copy
 import math
 import random
 import time
@@ -15,8 +16,9 @@ from typing import Callable
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient
 
+from ..config import DEFAULTS
 from ..motion import travelled
-from .theme import OverlayWindow, advance, font, icon, ink_on, number, shape_path
+from .theme import MovableWindow, advance, font, icon, ink_on, number, shape_path
 
 RARITY = ("#5b7bff", "#ffb224", "#b05cff", "#3fc48a", "#f4484f", "#33b8d6", "#e044d6", "#ff8a3c", "#9db13a")
 NEON = ("#00e5ff", "#ff3df2", "#b6ff3d", "#ffd23d", "#8d6bff", "#ff5b4d")
@@ -147,11 +149,11 @@ def make_hub(size: float, ratio: float) -> QPixmap:
     return pixmap
 
 
-class Reel(OverlayWindow):
+class Reel(MovableWindow):
     """Окно с анимацией: таймер идёт, только пока есть что показывать."""
 
     def __init__(self, play: Callable[[str], None]):
-        super().__init__(click_through=True)
+        super().__init__()
         self.play_sound = play
         self.allowed = False  # игра на экране
         self.stage = {"smooth": True, "confetti": True, "light": False}
@@ -233,6 +235,8 @@ class Reel(OverlayWindow):
         elif now > spin["started"] + spin["seconds"] + self._linger():
             if self._queue:
                 self._start(self._queue.popleft())
+            elif self.movable:
+                return  # окно двигают мышью: не прячем
             else:
                 self.reset()
             return
@@ -278,26 +282,57 @@ class Reel(OverlayWindow):
         p.end()
 
 
+SAMPLE = {
+    "mode": "classic", "result": "win", "winner": "Моё место", "name": "Моё место", "index": 0, "roll": 0.1, "turns": 1.0,
+    "seconds": 1, "started": 0.0, "ease": {"kind": "smooth"}, "goal": 2, "wins": 0, "left": 0,
+    "sectors": [{"id": i, "name": name, "share": 0.25} for i, name in enumerate(("Моё место", "F7", "Перетащи", "Готово"))],
+}
+
+
 class WheelWindow(Reel):
     """Колесо аукциона и бесплатный прокрут."""
 
-    def __init__(self, play: Callable[[str], None]):
+    def __init__(self, play: Callable[[str], None], moved: Callable[[float, float], None] = lambda x, y: None):
         super().__init__(play)
-        self.fun = {"place": "center", "size": 70, "skin": "rarity"}
+        self.moved = moved
+        self.fun = copy.deepcopy(DEFAULTS["fun"])
         self._flick, self._at = 0.0, 0.0
+
+    def apply(self, fun: dict, movable: bool) -> None:
+        """Настройки из меню. При перетаскивании по F7 вместо пустоты стоит образец."""
+        changed, self.fun = fun != self.fun, fun
+        self.setWindowOpacity(fun["opacity"])
+        self.set_movable(movable)
+        if movable and not self.spin:
+            self.spin, self._landed, self._bits = SAMPLE, True, []
+            changed = True
+        elif not movable and self.spin is SAMPLE:
+            self.reset()
+        if self.spin and changed:
+            self._prepare()
+            self._sync()
+            self.update()
 
     def _prepare(self) -> None:
         area, spin = self.area or self.screen().geometry(), self.spin
-        bonus = spin["mode"] == "bonus"
-        self._side = round(area.height() * 0.78 * (0.5 if bonus else self.fun["size"] / 100))
+        bonus, shape = spin["mode"] == "bonus", self.fun["shape"]
+        self._side = round(area.height() * 0.78 * self.fun["size"] / 100)
         self._pad = round(self._side * 0.05)
-        self._bar = round(max(70, self._side * 0.17))
+        self._bar = round(max(area.height() * 0.04, self._side * 0.17)) if self.fun["names"] else 0
         width = self._side + 2 * self._pad
-        self.setFixedSize(width, width + self._bar)
-        margin = round(area.width() * 0.04)
-        x = {"left": area.left() + margin, "right": area.right() - width - margin}.get(
-            "center" if bonus else self.fun["place"], area.center().x() - width // 2)
-        self.move(x, max(area.top(), area.center().y() - self.height() // 2))
+        if shape == "strip":
+            self._wide, self._tall = round(self._side * 2.2), round(self._side * 0.42)
+        else:
+            self._wide, self._tall = width, width if shape == "full" else width // 2 + round(self._side * 0.09)
+        self.setFixedSize(self._wide, self._tall + self._bar)
+        place = self.fun["place"]
+        if place == "custom":
+            self.put(self.fun["x"], self.fun["y"])
+        elif self._drag_from is None:
+            gap = round(area.height() * 0.008)
+            x = area.left() + 24 if place.endswith("left") else area.right() - self._wide - 24 if place.endswith("right") else area.center().x() - self._wide // 2
+            y = area.top() + gap if place.startswith("top") else area.bottom() - self.height() - gap if place.startswith("bottom") else area.center().y() - self.height() // 2
+            self.move(x, max(area.top(), y))
         ratio = self.devicePixelRatioF()
         self._disc = make_disc(spin["sectors"], "rarity" if bonus else self.fun["skin"], self._side, ratio)
         self._hub = make_hub(self._side, ratio)
@@ -313,7 +348,7 @@ class WheelWindow(Reel):
                       }.get(spin["mode"]) or f"До {spin.get('goal')} побед"
 
     def _linger(self) -> float:
-        return 3.2 if self.spin["mode"] == "bonus" else 7 if self.spin["winner"] else 4
+        return self.fun["linger"] + (2 if self.spin["winner"] and self.spin["mode"] != "bonus" else 0)
 
     def position(self, t: float) -> float:
         """Какая точка диска под стрелкой, в оборотах."""
@@ -339,11 +374,19 @@ class WheelWindow(Reel):
         self.play_sound("lose" if spin["result"] == "out" else "jackpot" if spin["winner"] and good else "win")
         if spin["winner"]:
             for dx in (0.25, 0.75):
-                self._burst(self.width() * dx, self.width() / 2, ["#ffcf3f", "#ffffff", "#5b7bff", "#f4484f"], 45)
+                self._burst(self.width() * dx, self._tall / 2, ["#ffcf3f", "#ffffff", "#5b7bff", "#f4484f"], 45)
 
     def _paint(self, p: QPainter) -> None:
         spin, side, middle, unit = self.spin, self._side, self.width() / 2, self._side / 1000
         position = spin["roll"] if self._landed else self.position(self.progress())
+        if self.fun["shape"] == "strip":
+            self._paint_strip(p, position)
+            if self._bar:
+                self._paint_bar(p, position)
+            return
+        p.save()
+        if self.fun["shape"] == "half":
+            p.setClipRect(QRectF(0, 0, self._wide, self._tall))
         p.drawPixmap(0, 0, self._back)
         p.save()
         p.translate(middle, middle)
@@ -362,10 +405,43 @@ class WheelWindow(Reel):
         p.setBrush(QColor(LIGHT))
         p.drawPolygon(QPolygonF([QPointF(x * unit, y * unit) for x, y in ((-26, -6), (26, -6), (5, 76), (-5, 76))]))
         p.restore()
-        self._paint_bar(p, position)
+        p.restore()
+        if self._bar:
+            self._paint_bar(p, position)
+
+    def _paint_strip(self, p: QPainter, position: float) -> None:
+        """Лента вместо колеса: те же сектора едут мимо стрелки посередине."""
+        wide, tall, skin = self._wide, self._tall, "rarity" if self.spin["mode"] == "bonus" else self.fun["skin"]
+        sectors, turn = self.spin["sectors"], wide * min(5.0, max(1.6, 0.12 / min(s["share"] for s in self.spin["sectors"])))
+        x = wide / 2 - (position % 1) * turn
+        x -= math.ceil(x / turn) * turn
+        p.fillRect(QRectF(0, 0, wide, tall), tone("#0a0c11", 0.93))
+        index = 0
+        while x < wide:
+            sector = sectors[index % len(sectors)]
+            width = sector["share"] * turn
+            if x + width > 0:
+                tile, color = QRectF(x + 2, tall * 0.08, width - 4, tall * 0.84), QColor(lot_color(sector, skin))
+                hit = self._landed and tile.left() <= wide / 2 <= tile.right() + 4
+                p.fillRect(tile, color)
+                if self._landed and not hit:
+                    p.fillRect(tile, tone("#080a0e", 0.68))
+                if width > 26:
+                    text, height = fit(sector["name"], tall * 0.34, width - 16, 0.6)
+                    p.setFont(font(FACE, height))
+                    p.setPen(ink_on(color))
+                    p.drawText(tile, CENTER, text)
+            x += width
+            index += 1
+        p.setPen(QPen(QColor(DARK), 2))
+        p.setBrush(QColor(LIGHT))
+        half = tall * 0.12
+        for y, tip in ((0, tall * 0.2), (tall, tall * 0.8)):
+            p.drawPolygon(QPolygonF([QPointF(wide / 2 - half, y), QPointF(wide / 2 + half, y), QPointF(wide / 2, tip)]))
 
     def _paint_bar(self, p: QPainter, position: float) -> None:
-        spin, box = self.spin, QRectF(self._pad, self.width(), self._side, self._bar)
+        spin, strip = self.spin, self.fun["shape"] == "strip"
+        box = QRectF(0 if strip else self._pad, self._tall, self._wide if strip else self._side, self._bar)
         title, note, color, strike = self._sector(position)["name"], self._note, LIGHT, False
         if self._landed:
             title, color = spin["winner"] or spin["name"], "#ffb224" if spin["winner"] else LIGHT
@@ -502,13 +578,13 @@ class DialWindow(Reel):
             x += wide
 
 
-class AuctionWindow(OverlayWindow):
+class AuctionWindow(MovableWindow):
     """Таблица лотов с таймером. Перерисовывается раз в секунду, а не каждый кадр."""
 
     ROW, HEAD = 40, 58
 
-    def __init__(self) -> None:
-        super().__init__(click_through=True)
+    def __init__(self, moved: Callable[[float, float], None] = lambda x, y: None) -> None:
+        super().__init__(moved)
         self.allowed = False
         self._view: dict | None = None
         self._text = ""
@@ -531,7 +607,10 @@ class AuctionWindow(OverlayWindow):
             self._more = len(lots) - len(self._rows)
             area = self.area or self.screen().geometry()
             self.setFixedSize(min(330, round(area.width() * 0.26)), self.HEAD + len(self._rows) * (self.ROW + 3) + (28 if self._more else 0))
-            self.move(area.left() + 24 if cfg["panel_place"] == "left" else area.right() - self.width() - 24, area.top() + round(area.height() * 0.24))
+            if cfg["panel_place"] == "custom":
+                self.put(cfg["panel_x"], cfg["panel_y"])
+            elif self._drag_from is None:
+                self.move(area.left() + 24 if cfg["panel_place"] == "left" else area.right() - self.width() - 24, area.top() + round(area.height() * 0.24))
             self._timer.start()
             self._text = self._clock()
         else:

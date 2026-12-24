@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from ..config import Config
 from ..engine import Engine
 from ..preview import Previewer
+from .blocks import SceneLayer
 from .chance import ChanceWindow
 from .game import GameWindow
 from .hotkeys import Hotkeys
@@ -45,9 +46,10 @@ class Overlay(QObject):
         self.hud.dragged.connect(self._on_dragged)
         self.menu_window: Menu | None = None
         self.actions, self.views = actions or {}, views or {}  # апгрейд, колесо и ставка по клавише
-        self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play), WheelWindow(self.sounds.play), DialWindow(self.sounds.play)
-        self.auction = AuctionWindow()
+        self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play, self._on_wheel_moved), WheelWindow(self.sounds.play), DialWindow(self.sounds.play)
+        self.auction = AuctionWindow(self._on_auction_moved)
         self.chance = ChanceWindow(self._on_chance_moved)
+        self.scene = SceneLayer(self.views.get("scene"), self)
         for reel in (self.wheel, self.bonus, self.dial):
             reel.done = self._spin_done
         self._chance_view: dict | None = None  # настоящий матч, пока на экране проба
@@ -112,6 +114,9 @@ class Overlay(QObject):
             if event["type"] in ("quick", "fun_spin", "bonus_spin", "fun", "fun_time"):
                 self._on_reel(event)
                 continue  # баланс не обновляем: он выдал бы исход до конца прокрутки
+            if event["type"] == "scene":
+                self.scene.refresh()
+                continue
             if event["type"] == "chance":
                 self._on_chance(event)
                 continue
@@ -156,8 +161,16 @@ class Overlay(QObject):
         if self.chance.sample:
             self.chance.show_view({**self._chance_view, "before": None} if self._chance_view else None)
 
+    def _on_wheel_moved(self, x: float, y: float) -> None:
+        self.config.update("fun", place="custom", x=x, y=y)
+        self.wheel.fun = self.config.section("fun")
+
+    def _on_auction_moved(self, x: float, y: float) -> None:
+        self.config.update("fun", panel_place="custom", panel_x=x, panel_y=y)
+        self._show_auction()
+
     def _on_chance_moved(self, x: float, y: float) -> None:
-        self.config.update("chance", place="custom", x=round(x, 4), y=round(y, 4))
+        self.config.update("chance", place="custom", x=x, y=y)
 
     def _show_event(self, event: dict) -> None:
         kind = event["type"]
@@ -201,7 +214,7 @@ class Overlay(QObject):
     def _raise(self) -> None:
         if self._menu_open():
             return  # не перекрываем меню
-        for window in (self.auction, self.hud, self.wheel, self.bonus, self.dial, self.chance, self.popups):
+        for window in (*self.scene.windows.values(), self.auction, self.hud, self.wheel, self.bonus, self.dial, self.chance, self.popups):
             if window.isVisible():
                 window.raise_()
 
@@ -210,9 +223,7 @@ class Overlay(QObject):
         {
             "toggle_overlay": self.toggle_overlay, "settings": self.toggle_menu,
             "click_through": self.toggle_click_through,
-            "upgrade": lambda: self._play("upgrade"), "wheel": lambda: self._play("wheel"),
-            "bet": lambda: self._play("bet"),
-        }.get(name, lambda: None)()
+        }.get(name, lambda: self._play(name))()
 
     def _play(self, name: str) -> None:
         """Клавиша слышна во всей Windows: если игра свёрнута, ставку не делаем."""
@@ -240,6 +251,7 @@ class Overlay(QObject):
         self.wheel.allow(shown)
         self.auction.allow(shown)
         self.chance.allow(shown)
+        self.scene.allow(shown)
 
     def toggle_overlay(self) -> None:
         self.visible = not self.visible
@@ -326,7 +338,11 @@ class Overlay(QObject):
         look = self.config.section("look")
         for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction, self.chance):
             window.area = self.game.area
-        self.wheel.fun = self.config.section("fun")
+        fun = self.config.section("fun")
+        self.wheel.apply(fun, self.hud.movable)
+        self.bonus.apply(fun, False)
+        self.auction.set_movable(self.hud.movable)
+        self.scene.apply(self.game.area, self.hud.movable)
         for reel in (self.wheel, self.bonus, self.dial):
             reel.configure(self.config.section("stage"))
         stage = self.config.section("stage")
@@ -342,6 +358,7 @@ class Overlay(QObject):
             self.menu_window = None
         for reel in (self.wheel, self.bonus, self.dial):
             reel.reset()
+        self.scene.close()
         self._save()
         self.hotkeys.stop()
         self.engine.bus.unsubscribe(self.channel)

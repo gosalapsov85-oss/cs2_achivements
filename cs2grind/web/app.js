@@ -5,6 +5,7 @@ import { dailyView } from "./daily.js";
 import { betsEvent, betsView } from "./bets.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
+import { screenEvent, screenView } from "./screen.js";
 import { upgradeView } from "./upgrade.js";
 import { missionsView, reloadSettings, settings, settingsView } from "./settings.js";
 
@@ -168,7 +169,7 @@ function drawBan() {
 
 // ---------- переходы и обновления ----------
 const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
+  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, screen: screenView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
@@ -225,6 +226,7 @@ source.onmessage = async (message) => {
     betsEvent();
     return;
   }
+  if (event.type === "scene") { screenEvent(); return; }
   if (event.type === "bet") betsEvent();
   if (event.type === "chance") { betsEvent(); return; }
   if (event.type.startsWith("fun")) { funEvent(event); return; }

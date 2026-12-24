@@ -45,6 +45,11 @@ class Kill:
 
 
 @dataclass
+class Headshot:
+    """Хедшот по уже засчитанному убийству: счётчик пришёл отдельным пакетом."""
+
+
+@dataclass
 class Death:
     pass
 
@@ -103,4 +108,4 @@ class Clutch:
     approx: bool = False  # True: приблизительное определение по GSI
 
 
-Fact = Kill | Death | RoundStart | RoundEnd | MatchWin | MatchLoss | MatchMode | Mvp | Plant | Defuse | Clutch
+Fact = Kill | Headshot | Death | RoundStart | RoundEnd | MatchWin | MatchLoss | MatchMode | Mvp | Plant | Defuse | Clutch

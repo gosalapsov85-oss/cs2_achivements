@@ -4,12 +4,12 @@ from __future__ import annotations
 import time
 from typing import Callable
 
-from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPolygonF
 
 from ..chance import DEMO
 from .reels import BAD, FACE, LIGHT, MUTED, tone
-from .theme import OverlayWindow, advance, font, shape_path
+from .theme import MovableWindow, advance, font, shape_path
 
 GOOD, US, THEM = "#4fd486", "#ffb224", "#59616f"
 COUNT = 1.1  # секунд бежит цифра
@@ -18,16 +18,14 @@ LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 
-class ChanceWindow(OverlayWindow):
+class ChanceWindow(MovableWindow):
     def __init__(self, moved: Callable[[float, float], None]):
-        super().__init__(click_through=True)
-        self.moved = moved
-        self.allowed = self.movable = False
+        super().__init__(moved)
+        self.allowed = False
         self._cfg: dict = {}
         self._view: dict | None = None
         self.sample = False  # показываем пробу, а не матч
         self._since = -1e9
-        self._drag_from: QPoint | None = None
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._frame)
         self._hide = QTimer(self, singleShot=True)
@@ -42,9 +40,7 @@ class ChanceWindow(OverlayWindow):
     def apply(self, cfg: dict, movable: bool, smooth: bool) -> None:
         self._cfg = cfg
         self._timer.setInterval(16 if smooth else 33)
-        if movable != self.movable:
-            self.movable = movable
-            self.set_click_through(not movable)
+        self.set_movable(movable)
         scale = cfg["size"] / 100
         self.setFixedSize(round(WIDTH * scale), round(HEIGHT * scale))
         if self._drag_from is None:
@@ -58,8 +54,7 @@ class ChanceWindow(OverlayWindow):
     def _put(self) -> None:
         area = self.area or self.screen().geometry()
         if self._cfg["place"] == "custom":
-            self.move(area.left() + round(self._cfg["x"] * max(0, area.width() - self.width())),
-                      area.top() + round(self._cfg["y"] * max(0, area.height() - self.height())))
+            self.put(self._cfg["x"], self._cfg["y"])
         else:
             self.place(self._cfg["place"], round(area.height() * 0.13))  # ниже счёта и радара
             if not self._cfg["place"].endswith("center"):
@@ -88,23 +83,6 @@ class ChanceWindow(OverlayWindow):
         if time.monotonic() - self._since >= COUNT:
             self._timer.stop()  # дальше картинка стоит
         self.update()
-
-    # ---------- перетаскивание: F7, как у панели ----------
-    def mousePressEvent(self, event) -> None:
-        self._drag_from = event.globalPosition().toPoint() - self.pos()
-
-    def mouseMoveEvent(self, event) -> None:
-        if self._drag_from is not None:
-            self.move(event.globalPosition().toPoint() - self._drag_from)
-
-    def mouseReleaseEvent(self, _event) -> None:
-        if self._drag_from is None:
-            return
-        self._drag_from = None
-        area = self.area or self.screen().geometry()
-        x = (self.x() - area.left()) / max(1, area.width() - self.width())
-        y = (self.y() - area.top()) / max(1, area.height() - self.height())
-        self.moved(min(1.0, max(0.0, x)), min(1.0, max(0.0, y)))
 
     def paintEvent(self, _event) -> None:
         view = self._view or (DEMO if self.movable else None)

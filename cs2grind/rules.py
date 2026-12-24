@@ -12,7 +12,7 @@ from .antifarm import KillWatch
 from .config import Config
 from .daily import Daily
 from .events import (
-    PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
+    PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Headshot, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
     Plant, RoundEnd, RoundStart,
 )
 from .money import money
@@ -127,6 +127,12 @@ class Rules:
         match fact:
             case Kill():
                 self._on_kill(fact, eco)
+            case Headshot():
+                self._credit(eco["headshot"], "Хедшот")
+                self._count("headshots")
+                self._headshot_row += 1
+                if self._multi and self._headshot_row >= 3:
+                    self._unlock_rare("john_wick")
             case Death():
                 self._count("deaths")
                 self.session["streak"] = 0
@@ -191,7 +197,15 @@ class Rules:
                 if reached:
                     self._outbox.append({"type": "notice", "title": "Забери награду: F8, «Кейсы»", "label": "Цель на день набрана", "icon": "briefcase"})
                 return
-            self._credit(per_kill, "Убийство в DM" if self.mode.kind == "deathmatch" else "Убийство")
+            if self.mode.kind == "deathmatch":
+                extra = per_kill * self._config.section("economy")["dm_headshot"] / 100 if fact.headshot else 0
+                self._credit(per_kill + extra, "Хедшот в DM" if extra else "Убийство в DM")
+            else:
+                self._credit(per_kill, "Убийство")
+        elif isinstance(fact, Headshot):
+            side["headshots"] += 1
+            if self.mode.kind == "deathmatch":
+                self._credit(per_kill * self._config.section("economy")["dm_headshot"] / 100, "Хедшот в DM")
         elif isinstance(fact, Death):
             side["deaths"] += 1
             side["streak"] = 0

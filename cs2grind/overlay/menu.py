@@ -36,6 +36,8 @@ class Menu(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.page().setBackgroundColor(QColor(Qt.GlobalColor.transparent))
         self.view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
+        # Файл сцены из мастерской ложится в «Загрузки»; без accept() движок молча отменил бы сохранение.
+        self.view.page().profile().downloadRequested.connect(lambda item: item.accept())
         self.view.titleChanged.connect(self._on_title)
         self.view.renderProcessTerminated.connect(lambda *_: self.crashed.emit())
         layout = QVBoxLayout(self)

@@ -89,7 +89,7 @@ export function sectorAt(sectors, pos) {
   return sectors.length - 1;
 }
 
-// Движение: та же формула, что в motion.py. Разгон, торможение, иногда последний рывок.
+// Движение: та же формула, что в motion.py. Разгон и одно торможение до полной остановки.
 const WINDUP = 0.07;
 function roll(t, power) {
   const whole = WINDUP / 2 + (1 - WINDUP) / (power + 1);
@@ -98,16 +98,9 @@ function roll(t, power) {
 }
 export function travelled(t, turns, ease) {
   if (ease.kind === "crawl") return turns * roll(t, 4.4);
-  if (ease.kind === "kick") {
-    const nudge = Math.min(ease.nudge, turns), late = Math.max(0, (t - 0.86) / 0.14);
-    return (turns - nudge) * roll(Math.min(1, t / 0.88), 2.6) + nudge * late * late * (3 - 2 * late);
-  }
   return turns * roll(t, 2.5);
 }
-export function drawEase(choice) {
-  const kinds = ["smooth", "crawl", "kick"], kind = kinds.includes(choice) ? choice : kinds[Math.floor(Math.random() * 3)];
-  return { kind, nudge: 0.025 + Math.random() * 0.065 };
-}
+export const drawEase = (choice) => ({ kind: choice === "crawl" ? "crawl" : "smooth" });
 
 /** Крутит до конца. clock() — время сервера. Возвращает true, если досмотрели, а не опоздали. */
 export function playWheel(canvas, spin, clock, skin, onName) {

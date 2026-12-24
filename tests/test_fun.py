@@ -184,7 +184,7 @@ def test_quick_upgrade_stakes():
 def test_hotkeys_are_checked():
     used = Config().section("hotkeys")
     assert validate("hotkeys.upgrade", "Ctrl+Shift+F5", used)[1] == "Ctrl+Shift+F5"
-    assert validate("hotkeys.upgrade", "", used)[1] == "" and validate("hotkeys.wheel", "Page_Up", used)
+    assert validate("hotkeys.upgrade", "", used)[1] == "" and validate("hotkeys.wheel", "Pause", used)
     for bad in ("w", "F25", "F8", "f8", "Ctrl", "<f1>"):
         with pytest.raises(SettingError):
             validate("hotkeys.upgrade", bad, used)

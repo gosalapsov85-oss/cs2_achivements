@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from .events import PISTOLS, SNIPERS, Clutch, Defuse, Fact, Kill, Mvp, Plant, RoundEnd
+from .events import PISTOLS, SNIPERS, Clutch, Defuse, Fact, Headshot, Kill, Mvp, Plant, RoundEnd
 
 METRICS = {
     "kills": "Убийства", "headshots": "Хедшоты", "pistol": "Убийства из пистолета",
@@ -49,6 +49,8 @@ def matching_metrics(fact: Fact) -> set[str]:
                 if weapon in weapons:
                     found.add(metric)
             return found
+        case Headshot():
+            return {"headshots"}
         case Plant():
             return {"plant"}
         case Defuse():

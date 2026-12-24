@@ -14,7 +14,7 @@ from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
 
 FARM_MAPS = ["stattrak", "stattrack", "stat_track", "farm", "achiev", "boost", "idle", "afk", "autokill"]
-VERSION = 4
+VERSION = 5
 
 DEFAULTS: dict[str, Any] = {
     "version": VERSION,
@@ -47,6 +47,7 @@ DEFAULTS: dict[str, Any] = {
         "defuse": 30,
         "ninja_defuse": 150,
         "side_modes": {"deathmatch": 1, "workshop": 0.1, "other": 0},
+        "dm_headshot": 50,  # на сколько процентов хедшот в DM дороже обычного убийства
     },
     "achievements": {
         "disabled": [],
@@ -85,11 +86,12 @@ DEFAULTS: dict[str, Any] = {
     },
     "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
-    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11", "bet": "Insert"},
+    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11", "bet": "Insert",
+                "ally_down": "Home", "enemy_down": "End", "counter": "Page_Up", "next_scene": "Page_Down"},
     # Апгрейд по клавише прямо в игре.
     "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5},
     # Экран поверх игры: ниже частота и меньше эффектов — больше FPS в CS2.
-    "stage": {"smooth": True, "confetti": True, "light": False, "finish": "random"},
+    "stage": {"smooth": True, "confetti": True, "light": False, "finish": "smooth"},
     "bet": {"stake": 50, "max_stake": 500, "margin": 20, "max_coef": 3.0, "match_profit": 1000},
     # Шанс победы в матче после раунда. seconds: 0 — виден всегда; x и y — доли свободного места, если блок перетащили.
     "chance": {"enabled": True, "start": 50, "reset": True, "seconds": 8, "place": "top-center", "x": 0.5, "y": 0.13, "size": 100},
@@ -100,7 +102,9 @@ DEFAULTS: dict[str, Any] = {
     "fun": {
         "mode": "classic", "equal": False, "spin_from": 8, "spin_to": 12, "auto_next": True, "pause": 3, "race_goal": 3,
         "remove_winner": False, "timer_minutes": 10, "extend_below": 30, "extend_seconds": 60, "spin_on_end": False,
-        "panel": False, "panel_place": "right", "panel_lots": 5, "place": "center", "size": 70, "skin": "rarity",
+        "panel": False, "panel_place": "right", "panel_lots": 5, "panel_x": 1.0, "panel_y": 0.24,
+        # Колесо поверх игры: справа сверху, над таблицей. x и y — доли свободного места, если перетащили.
+        "place": "top-right", "size": 22, "skin": "rarity", "shape": "full", "names": True, "opacity": 1.0, "linger": 5, "x": 1.0, "y": 0.0,
     },
 }
 
@@ -127,8 +131,14 @@ def _migrate(data: dict) -> dict:
     if data.get("version", 0) < 3 and farm.get("kills_per_second") == 6:  # прежний порог ловил обычную тренировку
         farm["kills_per_second"] = DEFAULTS["antifarm"]["kills_per_second"]
     keys = data.get("hotkeys", {})
-    if "bet" not in keys and any(str(key).lower() == "insert" for key in keys.values()):
-        keys["bet"] = ""  # Insert уже занят, свою клавишу назначат в меню
+    for name, key in DEFAULTS["hotkeys"].items():
+        if name not in keys and any(str(own).lower() == key.lower() for own in keys.values()):
+            keys[name] = ""  # клавиша новой функции уже занята, свою назначат в меню
+    stage, fun = data.get("stage", {}), data.get("fun", {})
+    if stage.get("finish") in ("random", "kick"):
+        stage["finish"] = "smooth"
+    if data.get("version", 0) < 5 and fun.get("place") == "center" and fun.get("size") == 70:  # прежнее колесо на пол-экрана
+        del fun["place"], fun["size"]
     rarity = achievements.pop("rarity_rewards", None)
     if isinstance(rarity, dict):
         rewards = achievements.setdefault("rewards", {})

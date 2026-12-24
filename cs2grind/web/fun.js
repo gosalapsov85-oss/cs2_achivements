@@ -1,7 +1,7 @@
 // Развлечения: аукцион и колесо. Состояние общее с экраном в игре и OBS, хранит его сервер.
 import { api, burst, confirmButton, el, fail, fill, num, sound, toast } from "./ui.js";
 import { pct } from "./casino.js";
-import { choice, hotkey, number, save, toggle } from "./settings.js";
+import { choice, hotkey, number, range, save, toggle } from "./settings.js";
 import { clockText, drawWheel, lotColor, makeDisc, playWheel, verdict } from "./wheel.js";
 
 const MODES = { classic: "Обычное", knockout: "На выбывание", race: "До нескольких побед", bracket: "Турнирная сетка" };
@@ -153,8 +153,10 @@ export async function funView(root) {
     el("section", { className: "panel" }, el("h2", {}, "Таймер"), number("Длина, минут", "fun.timer_minutes", { min: 1, max: 1440 }),
       number("Если лидер сменился за, секунд", "fun.extend_below", { max: 3600 }), number("Добавить секунд", "fun.extend_seconds", { max: 3600 }), toggle("Крутить, когда время вышло", "fun.spin_on_end")),
     el("section", { className: "panel" }, el("h2", {}, "Поверх игры"), hotkey("Крутить колесо", "wheel"),
-      choice("Где колесо", "fun.place", { left: "Слева", center: "По центру", right: "Справа" }), number("Размер колеса, %", "fun.size", { min: 30, max: 100 }),
-      toggle("Держать на экране аукцион", "fun.panel"), choice("Где аукцион", "fun.panel_place", { left: "Слева", right: "Справа" }), number("Сколько лотов видно", "fun.panel_lots", { min: 1, max: 15 })),
+      choice("Где колесо", "fun.place", { "top-right": "Справа сверху", "top-left": "Слева сверху", right: "Справа", left: "Слева", center: "По центру", "bottom-right": "Справа снизу", "bottom-left": "Слева снизу", custom: "Своё, перетащить по F7" }),
+      choice("Как выглядит", "fun.shape", { full: "Полное колесо", half: "Верхняя половина", strip: "Лента" }), number("Размер колеса, %", "fun.size", { min: 15, max: 100 }), range("Прозрачность", "fun.opacity", 20, 100),
+      toggle("Подпись с именем", "fun.names"), number("Сколько секунд показывать итог", "fun.linger", { min: 1, max: 30 }),
+      toggle("Держать на экране аукцион", "fun.panel"), choice("Где аукцион", "fun.panel_place", { left: "Слева", right: "Справа", custom: "Своё, перетащить по F7" }), number("Сколько лотов видно", "fun.panel_lots", { min: 1, max: 15 })),
     el("section", { className: "panel" }, el("h2", {}, "OBS"), el("p", { className: "muted" }, "Источник «Браузер», 1920 на 1080. Фон прозрачный, звука нет: он идёт из игры."), link,
       el("div", { className: "controls left" }, el("button", { type: "button", onclick: async () => {
         try { await navigator.clipboard.writeText(address); toast("Адрес скопирован"); } catch { link.select(); document.execCommand("copy"); toast("Адрес скопирован"); }

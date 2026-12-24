@@ -10,15 +10,16 @@ from .missions import METRICS, SCOPES
 from .money import parse
 
 CORNERS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
+WHEEL = ("top-left", "top-right", "left", "center", "right", "bottom-left", "bottom-right")
 CHOICES = {
     "economy.multikill_mode": ("upgrade", "cumulative"),
     "overlay.position": (*CORNERS, "custom"),
     "overlay.popup_position": CORNERS,
     "chance.place": (*CORNERS, "custom"),
     "quick.stake_mode": ("fixed", "percent", "all"),
-    "stage.finish": ("random", "smooth", "crawl", "kick"),
-    "fun.mode": ("classic", "knockout", "race", "bracket"), "fun.place": ("left", "center", "right"),
-    "fun.panel_place": ("left", "right"), "fun.skin": ("rarity", "theme", "neon"),
+    "stage.finish": ("smooth", "crawl"),
+    "fun.mode": ("classic", "knockout", "race", "bracket"), "fun.place": (*WHEEL, "custom"), "fun.shape": ("full", "half", "strip"),
+    "fun.panel_place": ("left", "right", "custom"), "fun.skin": ("rarity", "theme", "neon"),
 }
 RANGES = {
     "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.popup_scale": (0.6, 2.0), "overlay.margin": (0, 400), "overlay.volume": (0.0, 1.0),
@@ -29,7 +30,8 @@ RANGES = {
     "quick.stake": (1, 1_000_000_000), "quick.percent": (1, 100), "quick.factor": (1.1, 1000.0), "quick.seconds": (2, 20),
     "fun.spin_from": (1, 300), "fun.spin_to": (1, 300), "fun.pause": (0, 60), "fun.race_goal": (1, 50),
     "fun.timer_minutes": (1, 1440), "fun.extend_below": (0, 3600), "fun.extend_seconds": (0, 3600),
-    "fun.panel_lots": (1, 15), "fun.size": (30, 100),
+    "fun.panel_lots": (1, 15), "fun.size": (15, 100), "fun.linger": (1, 30), "fun.opacity": (0.2, 1.0),
+    "fun.x": (0.0, 1.0), "fun.y": (0.0, 1.0), "fun.panel_x": (0.0, 1.0), "fun.panel_y": (0.0, 1.0),
     "bet.stake": (1, 1_000_000), "bet.max_stake": (1, 1_000_000), "bet.margin": (5, 90), "bet.max_coef": (1.1, 20.0),
     "chance.start": (1, 99), "chance.seconds": (0, 60), "chance.size": (60, 200), "chance.x": (0.0, 1.0), "chance.y": (0.0, 1.0),
     "daily.goal": (1, 100_000), "daily.factor": (1.0, 10.0), "daily.boost": (1.0, 10.0),
@@ -133,6 +135,8 @@ def validate(path: str, value: Any, hotkeys: dict[str, str] | None = None) -> tu
         if keys[-2] == "tiers" and (numbers[0] < 1 or any(a >= b for a, b in zip(numbers, numbers[1:]))):
             raise SettingError("Пороги должны расти от уровня к уровню")
         return keys, numbers
+    if path == "economy.dm_headshot":
+        return keys, _whole(value, 0, 1000)
     if path.startswith(MONEY):
         return keys, _money(value, *RANGES.get(path, (0, MAX_REWARD)))
     if isinstance(default, float):

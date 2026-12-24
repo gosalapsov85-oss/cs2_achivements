@@ -3,6 +3,7 @@ import { api, audio, burst, el, fill, icon, num, reduced, sound } from "./ui.js"
 import { reloadSettings } from "./settings.js";
 import { reloadLook } from "./look.js";
 import { TICKS, drawDial, zoneColor } from "./upgrade.js";
+import { showBlock } from "./blocks.js";
 import { clockText, lotColor, playWheel, travelled, verdict } from "./wheel.js";
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +63,7 @@ function quick(spin) {
 
 // ---------- колесо ----------
 async function spinWheel(spin) {
-  const end = spin.started + spin.seconds, linger = spin.winner ? 7 : 4;
+  const end = spin.started + spin.seconds, linger = fun.settings.linger + (spin.winner && spin.mode !== "bonus" ? 2 : 0);
   if (wheelId === spin.id || clock() > end + 1) return;
   wheelId = spin.id;
   wheelUntil = end + linger;
@@ -70,8 +71,11 @@ async function spinWheel(spin) {
   const { settings } = fun, box = $("wheel"), canvas = el("canvas"), name = el("strong"), note = el("span"), said = el("div", { className: "wheel-said" }, note, name);
   note.textContent = { classic: "Крутим", knockout: "Кто вылетит", race: `До ${spin.goal} побед`, bracket: spin.stage, bonus: `${spin.label}: бесплатный прокрут` }[spin.mode];
   const bonus = spin.mode === "bonus";
-  box.className = bonus ? "center" : settings.place;
-  box.style.setProperty("--size", bonus ? 0.5 : settings.size / 100);
+  // Ленту рисует только оверлей, в OBS вместо неё верхняя половина колеса.
+  box.className = `${settings.place}${settings.shape === "full" ? "" : " half"}`;
+  for (const [key, value] of Object.entries({ size: settings.size / 100, x: settings.x, y: settings.y })) box.style.setProperty(`--${key}`, value);
+  box.style.opacity = settings.opacity;
+  said.hidden = !settings.names;
   fill(box, canvas, said);
   box.hidden = false;
   announce();
@@ -97,6 +101,7 @@ function auction() {
   if (box.hidden) return;
   if (clock() < (fun.spin ? fun.spin.started + fun.spin.seconds : 0) && box.firstChild) return; // не выдаём, кто вылетел
   box.className = settings.panel_place;
+  box.style.setProperty("--x", settings.panel_x); box.style.setProperty("--y", settings.panel_y);
   const top = lots.filter((lot) => !lot.out).sort((a, b) => b.sum - a.sum || a.id - b.id);
   fill(box, el("div", { className: "auction-time" }), top.slice(0, settings.panel_lots).map((lot, i) =>
     el("div", { className: "auction-lot", c: lotColor(lot.id, settings.skin) }, el("b", {}, i + 1), el("span", {}, lot.name), el("strong", {}, num(lot.sum)))),
@@ -112,7 +117,26 @@ function drawTime() {
   node.classList.toggle("hurry", fun.timer.running && left < 30);
 }
 
+// ---------- мастерская экрана: те же картинки, что рисует оверлей ----------
+const drawnBlocks = new Map();
+let screen = null;
+function drawBlocks() {
+  const now = clock(), seen = new Set();
+  for (const block of screen?.on ? screen.blocks : []) {
+    if (!(block.show === true || block.show > now)) continue;
+    seen.add(block.id);
+    let item = drawnBlocks.get(block.id);
+    if (!item) { item = { img: el("img", { alt: "" }), key: "" }; drawnBlocks.set(block.id, item); $("blocks").append(item.img); }
+    const running = block.type === "timer" && block.data.until, { show, ...rest } = block;
+    const key = JSON.stringify(rest) + (running ? Math.ceil(block.data.until - now) : "");
+    if (key !== item.key) { item.key = key; showBlock(item.img, block, () => innerHeight, () => innerWidth); }
+  }
+  for (const [id, item] of drawnBlocks) if (!seen.has(id)) { item.img.remove(); drawnBlocks.delete(id); }
+}
+async function loadBlocks() { screen = await api("/api/scene/live"); drawBlocks(); }
+
 async function load() {
+  await loadBlocks();
   const state = await api("/api/stage");
   offset = state.now - Date.now() / 1000;
   fun = state.fun;
@@ -132,12 +156,13 @@ source.onmessage = async (message) => {
     else if (event.type === "bonus_spin") { fun ??= await api("/api/fun"); spinWheel(event.spin); }
     else if (event.type === "fun_time" && fun?.settings.panel) sound.defuse();
     else if (event.type === "fun") { fun = await api("/api/fun"); auction(); announce(); }
+    else if (event.type === "scene" || event.type === "bet") await loadBlocks();
     else if (event.type === "config") { await reloadSettings(); await reloadLook(true); hush(); await load(); }
   } catch { /* сервер перезапускается, EventSource подключится сам */ }
 };
 let spun = false;
 setInterval(() => {
-  drawTime(); announce();
+  drawTime(); announce(); drawBlocks();
   const now = Boolean(fun?.spin) && clock() < fun.spin.started + fun.spin.seconds;
   if (spun && !now) auction();
   spun = now;

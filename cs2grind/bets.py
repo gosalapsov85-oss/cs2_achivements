@@ -24,6 +24,7 @@ from .motion import draw
 from .storage import NotEnoughCredits, Store
 
 LOW_COEF = 1.05
+RESULT_SECONDS = 8  # сколько блок поверх игры помнит итог ставки
 # Приз в долях базы: (множитель, шанс в %, сколько секторов, цвет). Среднее ровно 1.
 PRIZES = (
     (0.2, 40, 4, "common"), (0.5, 26, 3, "rare"), (1, 18.5, 2, "epic"),
@@ -226,6 +227,19 @@ class Bets:
                 "profit": self._profit, "settings": self._config.section("bet"), "min_stake": self._config.section("casino")["min_stake"],
                 "bonus": {"left": max(0, bonus["per_match"] - self._spins), "factor": factor, "sectors": sectors, "settings": bonus},
             }
+
+    def panel(self) -> dict | None:
+        """Коротко для блока поверх игры: открыта, сделана или чем кончилась. None — показывать нечего."""
+        with self._store.lock:
+            if bet := self._store.game("bet"):
+                return {"state": "placed", **{key: bet[key] for key in ("stake", "coef", "win")}}
+            odds, stake = self.odds(), self._config.section("bet")["stake"]
+            if odds["open"]:
+                return {"state": "open", "stake": stake, "coef": odds["coef"], "win": money(stake * odds["coef"])}
+            last = self._last
+            if last and time.time() - last["ts"] < RESULT_SECONDS:
+                return {"state": last["result"], **{key: last[key] for key in ("stake", "coef", "win")}}
+            return None
 
     def _notice(self, title: str, label: str, icon: str) -> None:
         self._publish({"type": "notice", "title": title, "label": label, "icon": icon})

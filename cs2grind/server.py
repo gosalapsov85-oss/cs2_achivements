@@ -28,6 +28,7 @@ from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check,
 from .missions import METRICS, SCOPES
 from .settings import EDITABLE, SettingError, validate
 from .preview import NoPreview, Previewer
+from .scene import MAX_IMAGE, Scene, SceneError
 from .storage import NotEnoughCredits, Store
 
 # В реестре Windows .js бывает записан как text/plain, и браузер отказался бы его выполнять.
@@ -51,13 +52,15 @@ def image_type(raw: bytes) -> str | None:
 def create_app(engine: Engine, store: Store, config: Config, debug: bool = False, local_only: bool = True,
                previewer: Previewer | None = None, data_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
+    app.json.sort_keys = False  # порядок вариантов в меню задан в коде, а не алфавитом
     casino, daily = Casino(config, store), engine.rules.daily
     fun = Fun(config, store, engine.bus.publish)
     bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
     chance = MatchChance(config, engine.bus.publish)
-    engine.listeners += [bets.on_fact, chance.on_fact]
-    engine.watchers.append(chance.look)
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
+    scene = Scene(store, engine.bus.publish, bets.panel, data_dir / "images" if data_dir else None)
+    engine.listeners += [bets.on_fact, chance.on_fact, scene.on_fact]
+    engine.watchers += [chance.look, lambda match: scene.look(match, engine.tracker.alive())]
+    app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # сцена вместе с картинками
 
     @app.before_request
     def guard():
@@ -157,6 +160,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(CasinoError)
     @app.errorhandler(LookError)
     @app.errorhandler(FunError)
+    @app.errorhandler(SceneError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
@@ -253,8 +257,8 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.put("/api/art/c4")
     def art_save():
         raw = request.get_data()
-        if not data_dir or not image_type(raw):
-            return jsonify(error="Нужна картинка PNG, JPEG или WebP"), 400
+        if not data_dir or not image_type(raw) or len(raw) > MAX_IMAGE:
+            return jsonify(error="Нужна картинка PNG, JPEG или WebP до 8 МБ"), 400
         (data_dir / "c4.png").write_bytes(raw)
         return jsonify(ok=True)
 
@@ -320,8 +324,10 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         except CasinoError as error:
             engine.bus.publish({"type": "notice", "title": str(error), "label": "Апгрейд", "icon": "two-coins"})
 
-    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin, "bet": bets.place_by_key}  # для горячих клавиш
-    app.config["VIEWS"] = {"fun": fun.view}
+    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin, "bet": bets.place_by_key,  # для горячих клавиш
+                             "ally_down": lambda: scene.alive("us", -1), "enemy_down": lambda: scene.alive("them", -1),
+                             "counter": scene.count_key, "next_scene": scene.next_scene}
+    app.config["VIEWS"] = {"fun": fun.view, "scene": scene}
 
     @app.post("/api/casino/quick")
     def casino_quick():
@@ -376,6 +382,87 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         if action not in actions:
             abort(404)
         return jsonify(actions[action]())
+
+    # ---------- мастерская экрана ----------
+    def scene_view():
+        return jsonify({**scene.view(sample=True), **scene.schema()})
+
+    @app.get("/api/scene")
+    def scene_get():
+        return scene_view()
+
+    @app.get("/api/scene/live")
+    def scene_live():
+        return jsonify({**scene.view(), "now": time.time()})
+
+    @app.post("/api/scene/blocks")
+    def scene_add():
+        added = scene.add(body().get("type"))
+        return jsonify({**scene.view(sample=True), **scene.schema(), "added": added})
+
+    @app.patch("/api/scene/blocks/<int:block_id>")
+    def scene_edit(block_id: int):
+        scene.edit(block_id, body())
+        return scene_view()
+
+    @app.delete("/api/scene/blocks/<int:block_id>")
+    def scene_remove(block_id: int):
+        scene.remove(block_id)
+        return scene_view()
+
+    @app.post("/api/scene/blocks/<int:block_id>/act")
+    def scene_act(block_id: int):
+        data = body()
+        if data.get("action") == "copy":
+            added = scene.copy(block_id)
+            return jsonify({**scene.view(sample=True), **scene.schema(), "added": added})
+        scene.act(block_id, str(data.get("action")), data.get("value", 1))
+        return scene_view()
+
+    @app.get("/api/scene/blocks/<int:block_id>.png")
+    def scene_png(block_id: int):
+        """Тот же код, что рисует блок поверх игры."""
+        block = next((b for b in scene.view(sample=True)["blocks"] if b["id"] == block_id), None)
+        if not block:
+            abort(404)
+        if not previewer:
+            abort(503)
+        try:
+            return Response(previewer.render({"kind": "block", "block": block}), mimetype="image/png")
+        except NoPreview:
+            abort(503)
+
+    @app.post("/api/scene/<action>")
+    def scene_action(action: str):
+        data = body()
+        if action == "on":
+            scene.switch(bool(data.get("value")))
+        elif action == "alive":
+            scene.alive("us" if data.get("side") == "us" else "them", 1 if data.get("step") == 1 else -1)
+        elif action in ("preset", "save", "load", "forget"):
+            {"preset": scene.preset, "save": scene.save_as, "load": scene.load, "forget": scene.forget}[action](data.get("name"))
+        elif action == "import":
+            scene.import_file(data)
+        else:
+            abort(404)
+        return scene_view()
+
+    @app.get("/api/scene/export")
+    def scene_export():
+        response = jsonify(scene.export())
+        response.headers["Content-Disposition"] = 'attachment; filename="cs2-scene.json"'
+        return response
+
+    @app.put("/api/scene/image")
+    def scene_image_save():
+        return jsonify(file=scene.save_image(request.get_data()))
+
+    @app.get("/api/scene/image/<name>")
+    def scene_image(name: str):
+        path = scene.image_path(name)
+        if not path:
+            abort(404)
+        return send_from_directory(path.parent.resolve(), path.name)
 
     @app.get("/api/mines")
     def mines():
