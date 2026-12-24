@@ -171,6 +171,17 @@ td:first-child { text-align: left; color: var(--muted); }
 @keyframes turn { to { transform: rotate(1turn); } }
 @keyframes appear { from { opacity: 0; } }
 .controls { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+.goal-card { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 4px 14px; margin-bottom: 14px; padding: 14px 18px; border-radius: var(--radius); background: var(--panel); color: inherit; text-decoration: none; }
+.goal-card .icon { width: 34px; height: 34px; color: var(--accent); }
+.goal-card progress { grid-column: 1 / -1; }
+.goal-card.ready { outline: 2px solid var(--accent); }
+.goal-count b { font: 900 64px/1 var(--display); }
+.goal-said { display: block; margin-top: 10px; text-align: center; font: 900 26px/1.1 var(--display); }
+.daily progress, .goal-card progress { background: var(--raised); }
+.daily progress::-webkit-progress-bar, .goal-card progress::-webkit-progress-bar { background: var(--raised); }
+.daily progress::-webkit-progress-value, .goal-card progress::-webkit-progress-value { background: var(--accent); }
+.daily .bets-board .controls { margin-top: 14px; }
+.daily .stage { margin: 14px 0; }
 .controls.left { justify-content: start; margin: 0; }
 .prizes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .bigwin { color: #fff; position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; overflow: hidden; background: rgb(12 10 16 / .93); animation: appear .2s; }

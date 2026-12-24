@@ -10,6 +10,7 @@ from . import missions
 from .achievements import GRIND, RARE, RARE_BY_ID, TIERS
 from .antifarm import KillWatch
 from .config import Config
+from .daily import Daily
 from .events import (
     PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
     Plant, RoundEnd, RoundStart,
@@ -32,6 +33,7 @@ class Rules:
         # K/D вне матчей ведётся отдельно для каждого режима.
         self.sides: dict[str, Counter[str]] = {}
         self._watch = KillWatch()
+        self.daily = Daily(config, store)
         # Вне матча (kind == "") правила полные: так работают кнопки debug.
         self.mode = MatchMode()
         self.mission: missions.ActiveMission | None = None
@@ -183,6 +185,12 @@ class Rules:
             side["kills"] += 1
             side["streak"] += 1
             side["headshots"] += fact.headshot
+            if self.mode.kind == "workshop" and self.daily.applies(self.mode.map):
+                amount, reason, reached = self.daily.kill(per_kill)
+                self._credit(amount, reason)
+                if reached:
+                    self._outbox.append({"type": "notice", "title": "Забери награду: F8, «Кейсы»", "label": "Цель на день набрана", "icon": "briefcase"})
+                return
             self._credit(per_kill, "Убийство в DM" if self.mode.kind == "deathmatch" else "Убийство")
         elif isinstance(fact, Death):
             side["deaths"] += 1

@@ -1,6 +1,7 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
 import { funEvent, funView } from "./fun.js";
+import { dailyView } from "./daily.js";
 import { betsEvent, betsView } from "./bets.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
@@ -167,13 +168,13 @@ function drawBan() {
 
 // ---------- переходы и обновления ----------
 const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
+  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
   current = VIEWS[name] ? name : "profile";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    if (a.hash === `#${current}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.hash === `#${current === "daily" ? "cases" : current}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   // Свежий контейнер: медленный ответ прошлого раздела не перерисует новый.
   const page = el("div", { className: `page ${current}` });

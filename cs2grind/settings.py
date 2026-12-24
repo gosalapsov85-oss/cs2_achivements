@@ -32,9 +32,10 @@ RANGES = {
     "fun.panel_lots": (1, 15), "fun.size": (30, 100),
     "bet.stake": (1, 1_000_000), "bet.max_stake": (1, 1_000_000), "bet.margin": (5, 90), "bet.max_coef": (1.1, 20.0),
     "chance.start": (1, 99), "chance.seconds": (0, 60), "chance.size": (60, 200), "chance.x": (0.0, 1.0), "chance.y": (0.0, 1.0),
+    "daily.goal": (1, 100_000), "daily.factor": (1.0, 10.0), "daily.boost": (1.0, 10.0),
     "bet.match_profit": (0, 10_000_000), "bonus.per_match": (0, 30), "bonus.margin": (0, 90), "bonus.seconds": (3, 12),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "hotkeys")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "daily", "hotkeys")
 HOTKEY = re.compile(r"((ctrl|alt|shift)\+)*(f([1-9]|1\d|2[0-4])|insert|delete|home|end|page_up|page_down|pause|scroll_lock)", re.I)
 # Здесь лежат кредиты, поэтому допустимы десятые доли.
 MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake",
@@ -114,6 +115,8 @@ def validate(path: str, value: Any, hotkeys: dict[str, str] | None = None) -> tu
         if key and any(name != keys[1] and other.lower() == key.lower() for name, other in (hotkeys or {}).items()):
             raise SettingError("Эта клавиша уже занята")
         return keys, key
+    if path in ("daily.maps", "daily.cases"):  # правятся только в config.json
+        raise SettingError("Эту настройку нельзя менять из меню")
     if path in CHOICES:
         if value not in CHOICES[path]:
             raise SettingError("Недопустимый вариант")

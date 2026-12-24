@@ -51,7 +51,7 @@ def image_type(raw: bytes) -> str | None:
 def create_app(engine: Engine, store: Store, config: Config, debug: bool = False, local_only: bool = True,
                previewer: Previewer | None = None, data_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
-    casino = Casino(config, store)
+    casino, daily = Casino(config, store), engine.rules.daily
     fun = Fun(config, store, engine.bus.publish)
     bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
     chance = MatchChance(config, engine.bus.publish)
@@ -273,6 +273,23 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     def casino_open():
         data = body()
         return jsonify(casino.open(data.get("id"), data.get("count", 1)))
+
+    @app.get("/api/daily")
+    def daily_view():
+        return jsonify(daily.view())
+
+    @app.post("/api/daily/spin")
+    def daily_spin():
+        return jsonify(spin=daily.spin(), now=time.time())
+
+    @app.post("/api/daily/boost")
+    def daily_boost():
+        daily.boost()
+        return jsonify(daily.view())
+
+    @app.post("/api/daily/open")
+    def daily_open():
+        return jsonify(casino.open_free(str(body().get("name")), daily.use_free))
 
     @app.post("/api/casino/upgrade")
     def casino_upgrade():

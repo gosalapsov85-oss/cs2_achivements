@@ -1,5 +1,6 @@
 // Кейсы. Исход уже решён сервером, здесь только показ.
 import { api, burst, coinRain, confirmButton, countUp, el, fail, fill, icon, iconPicker, num, reduced, sound, wait } from "./ui.js";
+import { dailyCard } from "./daily.js";
 
 const CASE_ICONS = ["ammo-box", "briefcase", "cargo-crate", "strongbox", "locked-chest", "gift-trap"];
 const TILE = 156, WINNER = 54, TILES = 62;
@@ -10,7 +11,7 @@ export const initCasino = (host) => { app = host; };
 // Цвет показывает окупаемость приза: золото от ×20, серый — меньше половины цены.
 const GRADES = [[20, "#ffcf3f", "cut-diamond"], [5, "#f0484f", "gold-bar"], [2, "#e044d6", "coins-pile"],
   [1, "#9a5bff", "cash"], [0.5, "#4f7bff", "two-coins"], [0, "#8fa0b5", "coins"]];
-const grade = (value, price) => GRADES.find(([min]) => value / price >= min);
+const grade = (value, price) => GRADES.find(([min]) => value / price >= min) || GRADES.at(-1); // бесплатный пустой приз: 0 / 0
 const best = (item) => Math.max(...item.prizes.map((p) => p.value));
 
 function prizeTile(prize, price, extra = null) {
@@ -21,7 +22,8 @@ function prizeTile(prize, price, extra = null) {
 export const pct = (n) => `${Number(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}%`;
 
 export async function casesView(root, id) {
-  casino.data = await api("/api/casino");
+  let goal;
+  [casino.data, goal] = await Promise.all([api("/api/casino"), api("/api/daily")]);
   if (id === "new") return editor(root, null);
   const [key, mode] = (id || "").split("-");
   const chosen = casino.data.cases.find((c) => c.id === Number(key));
@@ -42,6 +44,7 @@ export async function casesView(root, id) {
           return amount;
         } catch (error) { fail(error); }
       } }, `Забрать бонус дня: ${num(bonus.amount)}`)),
+    dailyCard(goal),
     el("div", { className: "crates" },
       casino.data.cases.map((c) => {
         const [, color] = grade(best(c), c.price);
@@ -104,7 +107,7 @@ function randomPrize(prizes) {
   return prizes.find((p) => (roll -= p.chance) < 0) || prizes[0];
 }
 
-async function spin(stage, item, result, hurry) {
+export async function spin(stage, item, result, hurry) {
   const many = result.wins.length;
   const reels = result.wins.map((win) => {
     const strip = el("div", { className: "strip" }, Array.from({ length: TILES }, (_, i) =>
@@ -117,7 +120,7 @@ async function spin(stage, item, result, hurry) {
   await Promise.all(reels.map((reel, i) => roll(reel, 6200 + i * 650, hurry)));
   await wait(reduced || hurry.now ? 0 : 450);
 
-  const total = result.wins.reduce((sum, w) => sum + w.value, 0), cost = result.price * many;
+  const total = result.wins.reduce((sum, w) => sum + w.value, 0), cost = result.free ? 0 : result.price * many;
   const top = result.wins.reduce((a, b) => (a.value >= b.value ? a : b));
   const [, color, art] = grade(top.value, result.price);
   const ratio = top.value / result.price;
@@ -125,7 +128,7 @@ async function spin(stage, item, result, hurry) {
   const reveal = el("div", { className: `reveal${total >= cost ? " plus" : ""}`, c: color },
     total >= cost && el("i", { className: "rays" }), icon(art, "icon art"),
     el("div", {}, el("span", {}, many > 1 ? `Лучшее: ${top.name}` : top.name), amount,
-      el("small", {}, total >= cost ? `В плюсе на ${num(total - cost)}` : `В минусе на ${num(cost - total)}`)));
+      el("small", {}, result.free ? "Бесплатный кейс" : total >= cost ? `В плюсе на ${num(total - cost)}` : `В минусе на ${num(cost - total)}`)));
   stage.append(reveal);
   countUp(amount, total);
   const box = stage.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;

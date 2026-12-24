@@ -9,11 +9,12 @@ import datetime as dt
 import math
 import secrets
 import time
+from typing import Callable
 
 from .config import Config
 from .money import floor_money, money, parse
 from .motion import draw
-from .storage import NotEnoughCredits, Store
+from .storage import STARTER_CASES, NotEnoughCredits, Store
 
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
 MAX_OPEN = 5
@@ -144,6 +145,23 @@ class Casino:
                 self._store.add_drop(case["name"], prize["name"], price, prize["value"])
                 wins.append({"index": index, **prize})
             return {"price": price, "wins": wins, "balance": self._store.stat("balance")}
+
+    def open_free(self, name: str, claim: Callable[[str], None]) -> dict:
+        """Кейс с дневного колеса. claim списывает его в той же транзакции."""
+        with self._store.transaction():
+            claim(name)
+            case = next((c for c in self._store.cases() if c["name"] == name), None)
+            if not case:  # стартовый кейс удалили или переименовали: берём исходный
+                title, icon, margin, prizes = next((c for c in STARTER_CASES if c[0] == name), STARTER_CASES[0])
+                case = {"id": 0, "name": title, "icon": icon, "margin": margin,
+                        "prizes": [{"name": n, "value": v, "chance": c} for n, v, c in prizes]}
+            index = pick(case["prizes"])
+            prize, price = case["prizes"][index], case_price(case["prizes"], case["margin"])
+            if prize["value"]:
+                self._store.add_credits(prize["value"], f"Бесплатный кейс: {prize['name']}", "case")
+            self._store.add_drop(case["name"], prize["name"], 0, prize["value"])
+            return {"item": {**case, "price": price},
+                    "result": {"price": price, "free": True, "wins": [{"index": index, **prize}], "balance": self._store.stat("balance")}}
 
     def upgrade(self, stake: float, target: float, item_id: int | None = None) -> dict:
         """Ставка против суммы или против товара из магазина."""

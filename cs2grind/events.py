@@ -79,6 +79,7 @@ class MatchMode:
     kind: str = ""
     competitive: bool = False
     enemies: int = 0  # сколько врагов в раунде; 0 — враги возрождаются
+    map: str = ""
 
 
 @dataclass

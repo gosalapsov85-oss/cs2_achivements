@@ -71,6 +71,11 @@ DEFAULTS: dict[str, Any] = {
         "map_kills": 4000, "map_minutes": 10,  # набралось и то и другое — считаем только после перезахода на карту
         "maps": FARM_MAPS,  # части названий карт, на которых ничего не считается
     },
+    # Дневная цель на одной тренировочной карте. maps: имя карты или её номер в мастерской.
+    "daily": {
+        "enabled": True, "maps": ["training", "3604696412"], "goal": 1000, "factor": 2.0, "boost": 1.5,
+        "cases": [{"name": "Орёл или решка", "chance": 40}, {"name": "Полевой запас", "chance": 40}, {"name": "Всё или ничего", "chance": 20}],
+    },
     "casino": {"min_stake": 10, "daily_bonus": 100, "upgrade_margin": 5, "mines_margin": 5, "big_win": 5},
     "overlay": {
         "position": "top-left", "x": 40, "y": 40, "scale": 1.0, "opacity": 0.95,
