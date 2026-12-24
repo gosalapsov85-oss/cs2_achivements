@@ -30,6 +30,10 @@ _FONTS = {
     "mono": (("JetBrainsMono_700Bold.ttf",), 0.72, QFont.Weight.Bold),
     "russo": (("RussoOne_400Regular.ttf",), 0.76, QFont.Weight.Normal),
     "wide": (("Unbounded_700Bold.ttf",), 0.62, QFont.Weight.Bold),
+    "dela": (("DelaGothicOne_400Regular.ttf",), 0.70, QFont.Weight.Normal),
+    "yeseva": (("YesevaOne_400Regular.ttf",), 0.80, QFont.Weight.Normal),
+    "block": (("RubikMonoOne_400Regular.ttf",), 0.60, QFont.Weight.Normal),
+    "jost": (("Jost_700Bold.ttf",), 0.80, QFont.Weight.Bold),
     "system": ((), 0.76, QFont.Weight.Bold),
 }
 _families: dict[str, str] = {}

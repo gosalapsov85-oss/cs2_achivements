@@ -70,12 +70,14 @@ class RoundEnd:
 
 @dataclass
 class MatchWin:
-    pass
+    us: int = 0
+    them: int = 0
 
 
 @dataclass
 class MatchLoss:
-    pass
+    us: int = 0
+    them: int = 0
 
 
 @dataclass
@@ -85,6 +87,7 @@ class MatchMode:
     competitive: bool = False
     enemies: int = 0  # сколько врагов в раунде; 0 — враги возрождаются
     map: str = ""
+    name: str = ""  # режим, как его назвала игра
 
 
 @dataclass

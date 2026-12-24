@@ -5,7 +5,6 @@ import queue
 import signal
 import sys
 import time
-from pathlib import Path
 from typing import Callable
 
 from PyQt6.QtCore import QObject, QPoint, QRectF, Qt, QTimer, QUrl, pyqtSignal
@@ -15,6 +14,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from ..config import Config
 from ..engine import Engine
 from ..preview import Previewer
+from ..sounds import Library
 from .blocks import SceneLayer
 from .chance import ChanceWindow
 from .game import GameWindow
@@ -31,7 +31,7 @@ from .theme import icon, load_fonts, shape_path
 class Overlay(QObject):
     preview_asked = pyqtSignal()
 
-    def __init__(self, engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer | None = None,
+    def __init__(self, engine: Engine, config: Config, sounds: Library, profile_url: str, previewer: Previewer | None = None,
                  actions: dict[str, Callable[[], None]] | None = None, views: dict[str, Callable[[], dict]] | None = None):
         super().__init__()
         self.engine, self.config, self.profile_url = engine, config, profile_url
@@ -64,6 +64,7 @@ class Overlay(QObject):
         self._save_timer = QTimer(self, interval=400, singleShot=True)
         self._save_timer.timeout.connect(self._save)
         self._unsaved = False
+        self._coin = ""
         self._demo = QTimer(self, interval=6500, singleShot=True)  # проба из «Вида» видна и поверх меню
         self._demo.timeout.connect(self._show_windows)
         self._drain_timer = QTimer(self, interval=30)
@@ -131,6 +132,9 @@ class Overlay(QObject):
             elif self._shown():
                 self._show_event(event)
             dirty = True
+        if self._coin:  # убийство и хедшот приходят вместе, звук на них один
+            self.sounds.play(self._coin)
+            self._coin = ""
         if dirty:
             self.hud.set_state(self.engine.snapshot())
 
@@ -139,7 +143,7 @@ class Overlay(QObject):
             self._show_auction()
         elif event["type"] == "fun_time":
             if self._shown():
-                self.sounds.play("mission_done")
+                self.sounds.play("time")
         else:
             self._show_reels()
             {"quick": self.dial, "fun_spin": self.wheel, "bonus_spin": self.bonus}[event["type"]].push(event["spin"])
@@ -177,15 +181,15 @@ class Overlay(QObject):
         if kind == "credit":
             self.hud.add_credit(event["amount"], event["reason"])
             if event["amount"] > 0:
-                self.sounds.play("credit")
+                self._coin = "headshot" if event["reason"].startswith("Хедшот") else self._coin or "credit"
         elif kind == "notice":
             self.popups.push({"style": "mission", "icon": event["icon"], "title": event["title"], "reward": 0,
-                              "label": event["label"], "description": "", "sound": "mission"})
+                              "label": event["label"], "description": "", "sound": "notice"})
         elif kind == "ban":
             minutes = event["minutes"]
             self.popups.push({
                 "style": "mission", "icon": "time-bomb", "title": f"Пауза {minutes} мин" if minutes else "Пора перезайти", "reward": 0,
-                "label": "Похоже на накрутку" if minutes else "Дальше не считаем", "description": event["reason"], "sound": "mission",
+                "label": "Похоже на накрутку" if minutes else "Дальше не считаем", "description": event["reason"], "sound": "notice",
             })
         elif kind == "achievement" and self._cards_on():
             self.popups.push(event)
@@ -301,6 +305,12 @@ class Overlay(QObject):
             self.menu_window.crashed.connect(self._on_menu_crashed)
         self.menu_window.open(self.game.area)
         self._show_windows()
+        self._take_mouse(8)
+
+    def _take_mouse(self, tries: int) -> None:
+        """Пока активна CS2, мышь крутит камеру. Делаем активным меню и проверяем, что Windows послушалась."""
+        if self._menu_open() and not self.game.take_focus(int(self.menu_window.winId())) and tries:
+            QTimer.singleShot(40, lambda: self._take_mouse(tries - 1))
 
     def _on_menu_closed(self) -> None:
         self.apply()
@@ -349,7 +359,7 @@ class Overlay(QObject):
         self.chance.apply(self.config.section("chance"), self.hud.movable, stage["smooth"] and not stage["light"])
         self.hud.apply(cfg, look["hud"])
         self.popups.apply(cfg, look["cards"])
-        self.sounds.set_volume(cfg["volume"] if cfg["sound"] else 0)
+        self.sounds.configure(cfg["volume"] if cfg["sound"] else 0, self.config.section("sounds"))
         self._show_windows()
 
     def close(self) -> None:
@@ -365,7 +375,7 @@ class Overlay(QObject):
         self.tray.hide()
 
 
-def run_overlay(engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer,
+def run_overlay(engine: Engine, config: Config, sounds: Library, profile_url: str, previewer: Previewer,
                 actions: dict[str, Callable[[], None]], views: dict[str, Callable[[], dict]]) -> int:
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)

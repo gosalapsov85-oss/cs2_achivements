@@ -1,11 +1,14 @@
 // Настройки, редактор заданий. Каждое поле сохраняется сразу после изменения.
-import { api, audio, confirmButton, el, fail, icon, toast } from "./ui.js";
+import { api, audio, confirmButton, el, fail, icon, toast, useFiles, useSounds } from "./ui.js";
+import { soundsPage } from "./sounds.js";
 
+useFiles(await api("/api/sounds"));
 export let settings = await api("/api/settings");
 export function applySettings(next) {
   settings = next;
   audio.on = next.overlay.sound;
   audio.volume = next.overlay.volume;
+  useSounds(next.sounds);
 }
 applySettings(settings);
 export const reloadSettings = async () => applySettings(await api("/api/settings"));
@@ -60,9 +63,9 @@ export const PLACES = { "top-left": "Слева сверху", "top-center": "С
   "bottom-left": "Слева снизу", "bottom-center": "Снизу по центру", "bottom-right": "Справа снизу" };
 
 export function settingsView(root, sub, state) {
-  const pages = { economy: "Награды", weapons: "Оружие", achievements: "Достижения", other: "Прочее" };
+  const pages = { economy: "Награды", weapons: "Оружие", achievements: "Достижения", sounds: "Звуки", other: "Прочее" };
   const page = pages[sub] ? sub : "economy";
-  const body = { economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), other: otherPage }[page]();
+  const body = { economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), sounds: soundsPage, other: otherPage }[page]();
   root.replaceChildren(el("h1", {}, "Настройки"),
     el("nav", { className: "subnav", "aria-label": "Разделы настроек" }, Object.entries(pages).map(([key, title]) => {
       const link = el("a", { href: `#settings/${key}` }, title);
@@ -85,9 +88,10 @@ function economyPage() {
       number("Deathmatch", "economy.side_modes.deathmatch"), number("Deathmatch, надбавка за хедшот, %", "economy.dm_headshot", { max: 1000 }), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")));
 }
 function weaponsPage() {
-  return el("section", { className: "panel" }, el("h2", {}, "Надбавка за оружие"),
-    el("p", { className: "muted" }, "Прибавляется к обычной награде за убийство."),
-    el("div", { className: "weapon-grid" }, Object.entries(settings.labels.weapons).map(([key, title]) => number(title, `economy.weapons.${key}`))));
+  const table = (title, note, path) => el("section", { className: "panel" }, el("h2", {}, title), el("p", { className: "muted" }, note),
+    el("div", { className: "weapon-grid" }, Object.entries(settings.labels.weapons).map(([key, name]) => number(name, `${path}.${key}`))));
+  return el("div", {}, table("Матчи", "Сколько добавить к обычной награде за убийство.", "economy.weapons"),
+    table("Бой насмерть", `Сколько добавить к обычным ${settings.economy.side_modes.deathmatch.toLocaleString("ru-RU")} за убийство. Хедшот прибавляет ещё ${settings.economy.dm_headshot}% ко всей сумме.`, "economy.dm_weapons"));
 }
 function achievementsPage(state) {
   const enabled = (id) => {
@@ -134,9 +138,7 @@ function otherPage() {
     group("Прокруты в игре", el("p", { className: "muted" }, "Если во время прокрута падает FPS, выключи 60 кадров, потом включи «Максимум FPS»."),
       toggle("60 кадров в секунду", "stage.smooth"), toggle("Конфетти", "stage.confetti"), toggle("Максимум FPS", "stage.light"),
       choice("Как останавливается", "stage.finish", { smooth: "Плавно", crawl: "Долго доползает" })),
-    group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
-    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
-      number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
+    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
       number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
     group("Файл console.log", path),
     group("Сохранения", el("p", { className: "muted" }, "Прогресс и настройки лежат отдельно от программы, новая версия подхватит их сама. Копия базы делается раз в день."), el("p", { className: "path" }, settings.home || "Папка не задана")),

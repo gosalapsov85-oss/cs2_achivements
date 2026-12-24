@@ -8,6 +8,7 @@ from .achievements import GRIND, RARE
 from .config import DEFAULTS
 from .missions import METRICS, SCOPES
 from .money import parse
+from .sounds import ACTIONS
 
 CORNERS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
 WHEEL = ("top-left", "top-right", "left", "center", "right", "bottom-left", "bottom-right")
@@ -17,6 +18,7 @@ CHOICES = {
     "overlay.popup_position": CORNERS,
     "chance.place": (*CORNERS, "custom"),
     "quick.stake_mode": ("fixed", "percent", "all"),
+    "profile.ranked": ("premier", "competitive"),
     "stage.finish": ("smooth", "crawl"),
     "fun.mode": ("classic", "knockout", "race", "bracket"), "fun.place": (*WHEEL, "custom"), "fun.shape": ("full", "half", "strip"),
     "fun.panel_place": ("left", "right", "custom"), "fun.skin": ("rarity", "theme", "neon"),
@@ -37,7 +39,7 @@ RANGES = {
     "daily.goal": (1, 100_000), "daily.factor": (1.0, 10.0), "daily.boost": (1.0, 10.0),
     "bet.match_profit": (0, 10_000_000), "bonus.per_match": (0, 30), "bonus.margin": (0, 90), "bonus.seconds": (3, 12),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "daily", "hotkeys")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "daily", "hotkeys", "sounds", "profile")
 HOTKEY = re.compile(r"((ctrl|alt|shift)\+)*(f([1-9]|1\d|2[0-4])|insert|delete|home|end|page_up|page_down|pause|scroll_lock)", re.I)
 # Здесь лежат кредиты, поэтому допустимы десятые доли.
 MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake",
@@ -119,6 +121,12 @@ def validate(path: str, value: Any, hotkeys: dict[str, str] | None = None) -> tu
         return keys, key
     if path in ("daily.maps", "daily.cases"):  # правятся только в config.json
         raise SettingError("Эту настройку нельзя менять из меню")
+    if keys[0] == "sounds" and len(keys) == 3 and keys[1] in ACTIONS:
+        if keys[2] == "volume":
+            return keys, _whole(value, 0, 200)
+        if not isinstance(value, str) or len(value) > 60:  # есть ли такой звук, проверяет сервер
+            raise SettingError("Неизвестный звук")
+        return keys, value
     if path in CHOICES:
         if value not in CHOICES[path]:
             raise SettingError("Недопустимый вариант")

@@ -221,7 +221,7 @@ class Tracker:
         self._score = {side: _int(_dict(map_.get(f"team_{side.lower()}")).get("score"), 0) for side in ("CT", "T")}
         self._mode = str(map_.get("mode") or "")
         mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE, self._team_size() if self._is_round_mode() else 0,
-                         self.map_name)
+                         self.map_name, self._mode)
         if mode != self._sent_mode:
             self._sent_mode = mode
             self._emit(mode)
@@ -262,7 +262,7 @@ class Tracker:
             t = _int(_dict(map_.get("team_t")).get("score"), 0)
             mine, other = (ct, t) if self._team == "CT" else (t, ct)
             if self._team and mine != other:
-                result = MatchWin() if mine > other else MatchLoss()
+                result = MatchWin(mine, other) if mine > other else MatchLoss(mine, other)
                 self._deferred.append((now + ROUND_END_DELAY, lambda: self._emit(result)))
         if previous_phase == "warmup" and phase != "warmup":
             self._start_round(now)

@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
     margin REAL NOT NULL, prizes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, seen REAL NOT NULL, source TEXT NOT NULL,
+    mode TEXT NOT NULL, map TEXT NOT NULL, kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0,
+    headshots INTEGER NOT NULL DEFAULT 0, mvps INTEGER NOT NULL DEFAULT 0, clutches INTEGER NOT NULL DEFAULT 0,
+    rounds INTEGER NOT NULL DEFAULT 0, round_wins INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+    losses INTEGER NOT NULL DEFAULT 0, us INTEGER, them INTEGER, finished INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS drops (
@@ -38,8 +45,9 @@ CREATE TABLE IF NOT EXISTS drops (
     prize TEXT NOT NULL, cost INTEGER NOT NULL, win INTEGER NOT NULL
 );
 """
-PROGRESS_TABLES = ("games", "stats", "achievements", "history", "purchases", "drops")
-VERSION = 2
+PROGRESS_TABLES = ("games", "stats", "achievements", "history", "purchases", "drops", "matches")
+VERSION = 3
+MATCH_SUMS = ("kills", "deaths", "headshots", "mvps", "clutches", "rounds", "round_wins", "wins", "losses")
 
 STARTER_CASES = (
     ("Орёл или решка", "briefcase", 1.0, [("Орёл", 150, 50), ("Решка", 50, 50)]),
@@ -72,9 +80,14 @@ class Store:
         self._upgrade()
 
     def _upgrade(self) -> None:
-        if self._db.execute("PRAGMA user_version").fetchone()[0] >= VERSION:
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version >= VERSION:
             return
         with self.transaction():
+            self._keep_old_kd()
+            if version >= 2:
+                self._db.execute(f"PRAGMA user_version = {VERSION}")
+                return
             columns = {row[1] for row in self._db.execute("PRAGMA table_info(history)")}
             if "kind" not in columns:  # база первой версии
                 self._db.execute("ALTER TABLE history ADD COLUMN kind TEXT NOT NULL DEFAULT 'game'")
@@ -83,6 +96,41 @@ class Store:
                     {"name": n, "value": v, "chance": c} for n, v, c in prizes
                 ])
             self._db.execute(f"PRAGMA user_version = {VERSION}")
+
+    def _keep_old_kd(self) -> None:
+        """До 0.3 K/D не делился по режимам: сохраняем прежний итог отдельной строкой."""
+        old = self.stats()
+        if old.get("kills") or old.get("deaths"):
+            values = [old.get(key, 0) for key in ("kills", "deaths", "headshots", "mvps", "clutches", "rounds", "round_wins", "match_wins", "match_losses")]
+            self._db.execute(f"INSERT INTO matches (ts, seen, source, mode, map, finished, {', '.join(MATCH_SUMS)})"
+                             f" VALUES (0, 0, '', 'old', '', 1, {', '.join('?' * len(values))})", values)
+
+    # ---------- матчи для профиля ----------
+    def open_match(self, source: str, map_name: str, since: float) -> int | None:
+        rows = self._rows("SELECT * FROM matches ORDER BY id DESC LIMIT 1")
+        same = rows and not rows[0]["finished"] and rows[0]["seen"] >= since and (rows[0]["source"], rows[0]["map"]) == (source, map_name)
+        return rows[0]["id"] if same else None
+
+    def add_match(self, now: float, source: str, mode: str, map_name: str) -> int:
+        return self._db.execute("INSERT INTO matches (ts, seen, source, mode, map) VALUES (?, ?, ?, ?, ?)",
+                                (now, now, source, mode, map_name)).lastrowid
+
+    def count_match(self, match_id: int, now: float, values: dict[str, int]) -> None:
+        self._db.execute(f"UPDATE matches SET seen = ?, {', '.join(f'{k} = {k} + ?' for k in values)} WHERE id = ?",
+                         (now, *values.values(), match_id))
+
+    def edit_match(self, match_id: int, **values) -> bool:
+        return self._db.execute(f"UPDATE matches SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND mode != 'old'",
+                                (*values.values(), match_id)).rowcount > 0
+
+    def remove_match(self, match_id: int) -> None:
+        self._db.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+
+    def match_totals(self) -> list[dict]:
+        return self._rows(f"SELECT mode, COUNT(*) AS played, {', '.join(f'SUM({k}) AS {k}' for k in MATCH_SUMS)} FROM matches GROUP BY mode")
+
+    def matches(self, limit: int) -> list[dict]:
+        return self._rows("SELECT * FROM matches WHERE mode != 'old' ORDER BY id DESC LIMIT ?", (limit,))
 
     @contextmanager
     def transaction(self):

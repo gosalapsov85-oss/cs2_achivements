@@ -12,9 +12,10 @@ from .achievements import RARE, RARITY_REWARDS
 from .events import WEAPONS
 from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
+from .sounds import DEFAULTS as SOUNDS
 
 FARM_MAPS = ["stattrak", "stattrack", "stat_track", "farm", "achiev", "boost", "idle", "afk", "autokill"]
-VERSION = 5
+VERSION = 6
 
 DEFAULTS: dict[str, Any] = {
     "version": VERSION,
@@ -47,6 +48,7 @@ DEFAULTS: dict[str, Any] = {
         "defuse": 30,
         "ninja_defuse": 150,
         "side_modes": {"deathmatch": 1, "workshop": 0.1, "other": 0},
+        "dm_weapons": {**{name: 0 for name in WEAPONS}, "deagle": 0.5},  # сверх обычной платы за убийство в DM
         "dm_headshot": 50,  # на сколько процентов хедшот в DM дороже обычного убийства
     },
     "achievements": {
@@ -84,6 +86,8 @@ DEFAULTS: dict[str, Any] = {
         "popups": True, "popup_position": "top-center", "popup_seconds": 5, "popup_scale": 1.0,
         "margin": 24, "only_game": True,
     },
+    "sounds": SOUNDS,
+    "profile": {"ranked": "competitive"},  # чем считать матчи, которые игра называет competitive
     "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
     "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11", "bet": "Insert",
@@ -139,6 +143,11 @@ def _migrate(data: dict) -> dict:
         stage["finish"] = "smooth"
     if data.get("version", 0) < 5 and fun.get("place") == "center" and fun.get("size") == 70:  # прежнее колесо на пол-экрана
         del fun["place"], fun["size"]
+    menu = data.get("look", {}).get("menu", {}) if isinstance(data.get("look"), dict) else {}
+    if data.get("version", 0) < 6 and isinstance(menu, dict) and menu.get("nav") == "top":  # прежнее значение по умолчанию
+        menu["nav"] = "side"
+    if isinstance(menu, dict) and "bg" in menu:  # раньше фон был одного цвета
+        menu.setdefault("bg2", menu["bg"])
     rarity = achievements.pop("rarity_rewards", None)
     if isinstance(rarity, dict):
         rewards = achievements.setdefault("rewards", {})

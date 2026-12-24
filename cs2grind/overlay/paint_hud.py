@@ -14,7 +14,7 @@ STAT_ICONS = {
     "clock": "time-bomb",
 }
 LINE_TASK = 210
-SIDE_NAMES = {"deathmatch": "DM", "workshop": "мастерская", "other": "режим"}
+SIDE_NAMES = {"deathmatch": "DM", "other": "режим"}
 
 
 def ban_left(state: dict) -> int:

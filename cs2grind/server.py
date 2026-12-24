@@ -23,12 +23,15 @@ from .debug import SCENARIOS, STYLES, preview
 from .engine import Engine
 from .fun import Fun, FunError
 from .logparser import parse_line
+from . import __version__
 from .events import WEAPONS
 from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check, full, preset
 from .missions import METRICS, SCOPES
 from .settings import EDITABLE, SettingError, validate
 from .preview import NoPreview, Previewer
+from .profile import ProfileError
 from .scene import MAX_IMAGE, Scene, SceneError
+from .sounds import Library, SoundError, collection
 from .storage import NotEnoughCredits, Store
 
 # В реестре Windows .js бывает записан как text/plain, и браузер отказался бы его выполнять.
@@ -36,6 +39,7 @@ for _type, _ext in (("text/javascript", ".js"), ("text/css", ".css"), ("font/ttf
     mimetypes.add_type(_type, _ext)
 
 WEB = Path(__file__).parent / "web"
+SOUNDS = Path(__file__).parents[1] / "sounds"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -60,6 +64,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     scene = Scene(store, engine.bus.publish, bets.panel, data_dir / "images" if data_dir else None)
     engine.listeners += [bets.on_fact, chance.on_fact, scene.on_fact]
     engine.watchers += [chance.look, lambda match: scene.look(match, engine.tracker.alive())]
+    library = app.config["SOUNDS"] = Library(SOUNDS, store, data_dir / "sounds" if data_dir else None)
     app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # сцена вместе с картинками
 
     @app.before_request
@@ -109,7 +114,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
 
     @app.get("/api/state")
     def state():
-        return jsonify({**engine.snapshot(), "debug": debug})
+        return jsonify({**engine.snapshot(), "debug": debug, "version": __version__})
 
     @app.get("/api/history")
     def history():
@@ -152,6 +157,8 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
             keys, value = ["log", "path"], str(value or "").strip().strip('"')
         else:
             keys, value = validate(path, value, config.section("hotkeys"))
+            if keys[0] == "sounds" and keys[2] == "file" and not library.knows(value):
+                raise SettingError("Такого звука нет")
         config.set(keys, value)
         engine.submit("publish", {"type": "config"})
         return jsonify(settings_view())
@@ -161,12 +168,63 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(LookError)
     @app.errorhandler(FunError)
     @app.errorhandler(SceneError)
+    @app.errorhandler(SoundError)
+    @app.errorhandler(ProfileError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
     @app.errorhandler(NotEnoughCredits)
     def no_credits(_error):
         return jsonify(error="Не хватает кредитов"), 402
+
+    # ---------- профиль ----------
+    @app.get("/api/profile")
+    def profile_view():
+        return jsonify(engine.rules.profile.view(min(max(request.args.get("limit", 20, type=int), 1), 500)))
+
+    @app.post("/api/profile/ranked")
+    def profile_ranked():
+        engine.rules.profile.set_ranked(str(body().get("mode")))
+        engine.submit("publish", {"type": "config"})
+        return profile_view()
+
+    @app.patch("/api/profile/matches/<int:match_id>")
+    def profile_move(match_id: int):
+        engine.rules.profile.move(match_id, str(body().get("mode")))
+        return profile_view()
+
+    @app.delete("/api/profile/matches/<int:match_id>")
+    def profile_remove(match_id: int):
+        engine.rules.profile.remove(match_id)
+        return profile_view()
+
+    # ---------- звуки ----------
+    @app.get("/api/sounds")
+    def sounds_view():
+        return jsonify(library.view())
+
+    @app.get("/sounds/<name>.wav")
+    def sound_file(name: str):
+        path = library.path(name)
+        if not path or not path.exists():
+            abort(404)
+        return send_from_directory(path.parent.resolve(), path.name, mimetype="audio/wav")
+
+    @app.post("/api/sounds/set")
+    def sounds_set():
+        config.update("sounds", **collection(str(body().get("id"))))
+        engine.submit("publish", {"type": "config"})
+        return jsonify(settings_view())
+
+    @app.post("/api/sounds/own")
+    def sounds_add():
+        key = library.add(request.args.get("name", ""), request.get_data())
+        return jsonify({**library.view(), "added": key})
+
+    @app.delete("/api/sounds/own/<key>")
+    def sounds_remove(key: str):
+        library.remove(key)
+        return jsonify(library.view())
 
     # ---------- внешний вид ----------
     def look_view() -> dict:

@@ -37,7 +37,7 @@ function quick(spin) {
     el("div", { className: "quick-bet" }, icon("two-coins"), el("b", {}, num(spin.stake)), el("i", {}, "→"), el("b", { className: "goal-sum" }, num(spin.target))));
   box.hidden = false;
   announce();
-  sound.start();
+  sound.spin();
   const to = 6 + spin.roll - spin.chance / 2;
   let last = -1, before = 0;
   const frame = () => {
@@ -55,7 +55,7 @@ function quick(spin) {
     sound.land();
     if (!spin.won) { sound.lose(); return; }
     const area = canvas.getBoundingClientRect(), x = area.left + area.width / 2, y = area.top + area.height / 2;
-    if (spin.target / spin.stake >= 5) sound.big(); else sound.win();
+    if (spin.target / spin.stake >= 5) sound.jackpot(); else sound.win();
     burst(x, y, [color, "#ffcf3f", "#ffffff"], 150, 17);
   };
   requestAnimationFrame(frame);
@@ -79,7 +79,7 @@ async function spinWheel(spin) {
   fill(box, canvas, said);
   box.hidden = false;
   announce();
-  sound.start();
+  sound.spin();
   const mine = wheel = playWheel(canvas, spin, clock, bonus ? "rarity" : settings.skin, (sector) => { name.textContent = sector.name; });
   const seen = await mine.done;
   if (wheel !== mine) return;
@@ -89,7 +89,7 @@ async function spinWheel(spin) {
   if (!seen) return;
   sound.land();
   if (!result.big) { if (spin.result === "out") sound.lose(); else sound.win(); return; }
-  sound.big();
+  sound.jackpot();
   const area = canvas.getBoundingClientRect();
   for (const dx of [0.15, 0.5, 0.85]) burst(area.left + area.width * dx, area.top + area.height / 2, ["#ffcf3f", "#ffffff", "#5b7bff", "#f4484f"], 120, 19);
 }
@@ -154,7 +154,7 @@ source.onmessage = async (message) => {
     if (event.type === "quick") quick(event.spin);
     else if (event.type === "fun_spin") { fun ??= await api("/api/fun"); fun.spin = event.spin; spinWheel(event.spin); }
     else if (event.type === "bonus_spin") { fun ??= await api("/api/fun"); spinWheel(event.spin); }
-    else if (event.type === "fun_time" && fun?.settings.panel) sound.defuse();
+    else if (event.type === "fun_time" && fun?.settings.panel) sound.time();
     else if (event.type === "fun") { fun = await api("/api/fun"); auction(); announce(); }
     else if (event.type === "scene" || event.type === "bet") await loadBlocks();
     else if (event.type === "config") { await reloadSettings(); await reloadLook(true); hush(); await load(); }

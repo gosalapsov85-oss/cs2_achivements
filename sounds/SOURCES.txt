@@ -1,0 +1,223 @@
+Все звуки CC0 1.0 (общественное достояние), собраны из https://github.com/Robj1925/free-sfx-library
+Авторы: Kenney (kenney.nl), Ben Burnes, Team Forbidden (Warfork), rubberduck (OpenGameArt), Karoryfer Samples и авторы Freesound.
+Обрезаны, сведены в моно и выровнены по громкости скриптом tools/build_sounds.py.
+
+coins1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/handleCoins.ogg
+coins2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/handleCoins2.ogg
+purse1.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_coins_01.ogg
+purse2.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_coins_02.ogg
+purse3.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_coins_03.ogg
+purse4.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_coins_04.ogg
+chip1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipLay1.ogg
+chip2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipLay2.ogg
+chip3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipLay3.ogg
+chips1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsCollide1.ogg
+chips2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsCollide2.ogg
+chips3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsCollide3.ogg
+chips4.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsCollide4.ogg
+chipstack1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsStack1.ogg
+chipstack2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsStack3.ogg
+chipstack3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsStack4.ogg
+chipstack4.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsStack6.ogg
+chiphand1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsHandle1.ogg
+chiphand2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsHandle5.ogg
+chiphand3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/chipsHandle6.ogg
+coinshake1.wav: stargate-sample-pack/fugue-state-audio/found-sounds/coinshake1.wav
+coinshake2.wav: stargate-sample-pack/fugue-state-audio/found-sounds/coinshake2.wav
+gem1.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_gem_01.ogg
+gem2.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_gem_02.ogg
+gem3.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_gem_03.ogg
+gem4.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/item_gem_04.ogg
+card1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardPlace1.ogg
+card2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardPlace2.ogg
+card3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardPlace4.ogg
+cardslide1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardSlide1.ogg
+cardslide2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardSlide3.ogg
+cardslide3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardSlide5.ogg
+cardslide4.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardSlide8.ogg
+shuffle.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardShuffle.ogg
+fan1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardFan1.ogg
+fan2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardFan2.ogg
+pack1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardOpenPackage1.ogg
+pack2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/cardOpenPackage2.ogg
+dice1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/diceThrow1.ogg
+dice2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/diceThrow2.ogg
+dice3.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/diceThrow3.ogg
+dieshake1.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/dieShuffle1.ogg
+dieshake2.wav: lavender-cc0-sounds/kenney_casinoaudio/Audio/dieShuffle2.ogg
+latch.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/metalLatch.ogg
+bolt.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/metalClick.ogg
+draw1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/drawKnife1.ogg
+draw2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/drawKnife2.ogg
+draw3.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/drawKnife3.ogg
+slice1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/knifeSlice.ogg
+slice2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/knifeSlice2.ogg
+unsheath1.wav: lavender-cc0-sounds/Micro Pack - Kitchen Knives/Big Knife - Unsheath 1.wav
+unsheath2.wav: lavender-cc0-sounds/Micro Pack - Kitchen Knives/Big Knife - Unsheath 2.wav
+sword.wav: stargate-sample-pack/karoryfer/percussion/sword.wav
+shot1.wav: lavender-cc0-sounds/25-CC0-bang-sfx/shot_01.ogg
+shot2.wav: lavender-cc0-sounds/25-CC0-bang-sfx/shot_02.ogg
+shot3.wav: lavender-cc0-sounds/25-CC0-bang-sfx/shot_03.ogg
+cannon1.wav: lavender-cc0-sounds/25-CC0-bang-sfx/cannon_01.ogg
+cannon2.wav: lavender-cc0-sounds/25-CC0-bang-sfx/cannon_02.ogg
+cannon3.wav: lavender-cc0-sounds/25-CC0-bang-sfx/cannon_04.ogg
+anvil.wav: stargate-sample-pack/karoryfer/percussion/jewelers_anvil.wav
+chain1.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/chain_01.ogg
+chain2.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/chain_02.ogg
+chain3.wav: lavender-cc0-sounds/80-CC0-RPG-SFX/chain_03.ogg
+chaindrop.wav: stargate-sample-pack/karoryfer/percussion/chain_drop.wav
+shells1.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_metal_falling_01.ogg
+shells2.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_metal_falling_02.ogg
+shells3.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_metal_falling_03.ogg
+plate1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPlate_heavy_000.ogg
+plate2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPlate_heavy_002.ogg
+plate3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPlate_heavy_004.ogg
+dink1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_light_000.ogg
+dink2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_light_001.ogg
+dink3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_light_002.ogg
+dink4.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_light_003.ogg
+tin1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactTin_medium_000.ogg
+tin2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactTin_medium_003.ogg
+punch1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg
+punch2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPunch_heavy_001.ogg
+punch3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPunch_heavy_002.ogg
+punch4.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactPunch_heavy_003.ogg
+body1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactSoft_heavy_000.ogg
+body2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactSoft_heavy_002.ogg
+wood1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactWood_heavy_000.ogg
+wood2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactWood_heavy_003.ogg
+mining1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMining_000.ogg
+mining2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactMining_002.ogg
+drum1.wav: stargate-sample-pack/karoryfer/percussion/medieval_drum_20.wav
+drum2.wav: stargate-sample-pack/karoryfer/percussion/medieval_drum_24.wav
+timpani.wav: stargate-sample-pack/freesound/drums/rimshot/573256__sorinious-genious__timpani-rimshot-4.wav
+crash.wav: stargate-sample-pack/freesound/drums/cymbal/crash/261413__veiler__crash.wav
+bell1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactBell_heavy_000.ogg
+bell2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactBell_heavy_001.ogg
+bell3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactBell_heavy_002.ogg
+bell4.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactBell_heavy_003.ogg
+handbell1.wav: lavender-cc0-sounds/100-CC0-SFX/bell_01.ogg
+handbell2.wav: lavender-cc0-sounds/100-CC0-SFX/bell_02.ogg
+handbell3.wav: lavender-cc0-sounds/100-CC0-SFX/bell_03.ogg
+gong1.wav: lavender-cc0-sounds/100-CC0-SFX/gong_01.ogg
+gong2.wav: lavender-cc0-sounds/100-CC0-SFX/gong_02.ogg
+toaster1.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Toaster 1.wav
+toaster2.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Toaster 2.wav
+ting1.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Silverware Ting 1.wav
+ting2.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Silverware Ting 2.wav
+ting3.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Silverware Ting 3.wav
+bowl1.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Ceramic Bowl 3.wav
+bowl2.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Ceramic Bowl 4.wav
+glass1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGlass_light_000.ogg
+glass2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGlass_light_002.ogg
+glass3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGlass_light_003.ogg
+shatter1.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_glass_breaking_01.ogg
+shatter2.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_glass_breaking_03.ogg
+shatter3.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_glass_breaking_06.ogg
+wheel1.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Rattle 1.wav
+wheel2.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Rattle 3.wav
+switch1.wav: lavender-cc0-sounds/100-CC0-SFX/switch_01.ogg
+switch2.wav: lavender-cc0-sounds/100-CC0-SFX/switch_02.ogg
+click1.wav: lavender-cc0-sounds/kenney_uiaudio/Audio/click1.ogg
+click2.wav: lavender-cc0-sounds/kenney_uiaudio/Audio/click3.ogg
+click3.wav: lavender-cc0-sounds/kenney_uiaudio/Audio/click5.ogg
+mouse.wav: lavender-cc0-sounds/kenney_uiaudio/Audio/mouseclick1.ogg
+tap1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactWood_light_000.ogg
+tap2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactWood_light_002.ogg
+tap3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactWood_light_004.ogg
+tick1.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGeneric_light_000.ogg
+tick2.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGeneric_light_002.ogg
+tick3.wav: lavender-cc0-sounds/kenney_impactsounds/Audio/impactGeneric_light_004.ogg
+button1.wav: lavender-cc0-sounds/metal_interactions/metal_button_press1.wav
+button2.wav: lavender-cc0-sounds/metal_interactions/metal_button_press2.wav
+pen1.wav: lavender-cc0-sounds/bb - Books Paper Writing (Jan 2021)/Mech Pencil Click 1.wav
+pen2.wav: lavender-cc0-sounds/bb - Books Paper Writing (Jan 2021)/Mech Pencil Click 2.wav
+keys1.wav: lavender-cc0-sounds/100-CC0-wood-metal-SFX/keys_01.ogg
+keys2.wav: lavender-cc0-sounds/100-CC0-wood-metal-SFX/keys_03.ogg
+keys3.wav: lavender-cc0-sounds/100-CC0-wood-metal-SFX/keys_06.ogg
+lock.wav: lavender-cc0-sounds/100-CC0-wood-metal-SFX/lock_open_01.ogg
+crate.wav: lavender-cc0-sounds/100-CC0-SFX/wooded_box_open.ogg
+door1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/doorOpen_1.ogg
+door2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/doorOpen_2.ogg
+slam1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/doorClose_1.ogg
+slam2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/doorClose_3.ogg
+caster1.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Plastic Caster 1.wav
+caster2.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Plastic Caster 3.wav
+swish1.wav: lavender-cc0-sounds/Micro Pack - Organic Wooshes/Classic Swish 1.wav
+swish2.wav: lavender-cc0-sounds/Micro Pack - Organic Wooshes/Classic Swish 3.wav
+spring1.wav: lavender-cc0-sounds/100-CC0-SFX/spring_01.ogg
+spring2.wav: lavender-cc0-sounds/100-CC0-SFX/spring_03.ogg
+spring3.wav: lavender-cc0-sounds/100-CC0-SFX/spring_06.ogg
+book1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/bookFlip1.ogg
+book2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/bookFlip3.ogg
+cloth1.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/beltHandle1.ogg
+cloth2.wav: lavender-cc0-sounds/kenney_rpgaudio/Audio/beltHandle2.ogg
+boom1.wav: lavender-cc0-sounds/warfork-cc0/sounds/weapons/gren_strong_explosion1.ogg
+boom2.wav: lavender-cc0-sounds/warfork-cc0/sounds/weapons/gren_strong_explosion2.ogg
+rocket.wav: lavender-cc0-sounds/warfork-cc0/sounds/weapons/rocket_strong_explosion.ogg
+bang1.wav: lavender-cc0-sounds/25-CC0-bang-sfx/bang_01.ogg
+bang2.wav: lavender-cc0-sounds/25-CC0-bang-sfx/bang_04.ogg
+bang3.wav: lavender-cc0-sounds/25-CC0-bang-sfx/bang_06.ogg
+bang4.wav: lavender-cc0-sounds/25-CC0-bang-sfx/bang_09.ogg
+firework1.wav: lavender-cc0-sounds/25-CC0-bang-sfx/fw_01.ogg
+firework2.wav: lavender-cc0-sounds/25-CC0-bang-sfx/fw_03.ogg
+firework3.wav: lavender-cc0-sounds/25-CC0-bang-sfx/fw_04.ogg
+thunder.wav: stargate-sample-pack/fugue-state-audio/found-sounds/thunder.wav
+rock1.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_rock_falling_01.ogg
+rock2.wav: lavender-cc0-sounds/75-cc0-breaking-falling-hit-sfx/bfh1_rock_falling_05.ogg
+steel1.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL00.ogg
+steel2.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL02.ogg
+steel3.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL04.ogg
+steel4.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL07.ogg
+steel5.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL10.ogg
+steel6.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL12.ogg
+steel7.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL15.ogg
+steel8.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Steel jingles/jingles_STEEL16.ogg
+pizzi1.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI00.ogg
+pizzi2.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI01.ogg
+pizzi3.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI03.ogg
+pizzi4.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI05.ogg
+pizzi5.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI07.ogg
+pizzi6.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI10.ogg
+pizzi7.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI12.ogg
+pizzi8.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Pizzicato jingles/jingles_PIZZI16.ogg
+sax1.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX00.ogg
+sax2.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX02.ogg
+sax3.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX05.ogg
+sax4.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX07.ogg
+sax5.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX10.ogg
+sax6.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX13.ogg
+sax7.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX15.ogg
+sax8.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Sax jingles/jingles_SAX16.ogg
+hit1.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT00.ogg
+hit2.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT03.ogg
+hit3.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT05.ogg
+hit4.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT08.ogg
+hit5.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT11.ogg
+hit6.wav: lavender-cc0-sounds/kenney_musicjingles/Audio/Hit jingles/jingles_HIT16.ogg
+fanfare.wav: lavender-cc0-sounds/BB_Retail Therapy Sample Pack/Fanfare.wav
+say_planted.wav: lavender-cc0-sounds/warfork-cc0/sounds/announcer/bomb/offense/planted.ogg
+say_defused.wav: lavender-cc0-sounds/warfork-cc0/sounds/announcer/bomb/defense/defused.ogg
+say_go.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/war_go_go_go.ogg
+say_fire.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/war_fire_in_the_hole.ogg
+say_target.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/war_target_destroyed.ogg
+say_done.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/mission_completed.ogg
+say_done_f.wav: lavender-cc0-sounds/kenney_voiceoverpack/Female/mission_completed.ogg
+say_congrats.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/congratulations.ogg
+say_congrats_f.wav: lavender-cc0-sounds/kenney_voiceoverpack/Female/congratulations.ogg
+say_level.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/level_up.ogg
+say_win.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/you_win.ogg
+say_lose.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/you_lose.ogg
+say_loser.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/loser.ogg
+say_flawless.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/flawless_victory.ogg
+say_multi.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/multi_kill.ogg
+say_combo.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/combo.ogg
+say_sudden.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/sudden_death.ogg
+say_fight.wav: lavender-cc0-sounds/kenney_voiceoverfighter/Audio/fight.ogg
+say_over.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/game_over.ogg
+say_wrong.wav: lavender-cc0-sounds/kenney_voiceoverpack/Male/wrong.ogg
+say_diamond.wav: lavender-cc0-sounds/warfork-cc0/sounds/announcer/midair/diamond01.ogg
+say_gold.wav: lavender-cc0-sounds/warfork-cc0/sounds/announcer/midair/gold01.ogg
+say_yeehaa.wav: lavender-cc0-sounds/warfork-cc0/sounds/vsay/yeehaa.ogg
+say_boo.wav: lavender-cc0-sounds/warfork-cc0/sounds/vsay/booo.ogg
+say_laugh.wav: lavender-cc0-sounds/Micro Pack - MadameBerry - Stream Noises/Madameberry - Laugh.wav

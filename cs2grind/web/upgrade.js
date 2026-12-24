@@ -65,7 +65,7 @@ export async function upgradeView(root) {
   const target = el("input", { type: "number", min: low, step: "any", required: true, "aria-label": "Хочу получить" });
   const go = el("button", { type: "button", className: "primary big" }, "Крутить");
   const again = el("div", { className: "controls" });
-  const betBox = el("div", { className: "plinth", c: "var(--accent)" }), goalBox = el("div", { className: "plinth" });
+  const betBox = el("div", { className: "plinth", c: "var(--tab)" }), goalBox = el("div", { className: "plinth" });
   const goalKind = el("select", { "aria-label": "Что получить" }, el("option", { value: "" }, "Кредиты"), shop.items.map((i) => el("option", { value: i.id }, `${i.name}, ${num(i.price)}`)));
   const goal = () => (item ? item.price : target.valueAsNumber);
   const chance = () => (stake.valueAsNumber / goal()) * (1 - margin);
@@ -119,7 +119,7 @@ export async function upgradeView(root) {
       const result = await api("/api/casino/upgrade", "POST", { stake: bet, target: prize, item: chosen?.id });
       paint("spinning-now");
       app.setBalance(app.state.balance - bet);
-      sound.start();
+      sound.spin();
       // Зона по центру сверху, поэтому точка броска сдвинута на половину шанса.
       await turn(Math.ceil(angle) + 6 + result.roll - result.chance / 2, c);
       const state = result.won ? "won" : "lost";
@@ -169,7 +169,7 @@ export async function upgradeView(root) {
   el("div", { className: "dial" }, canvas, el("div", { className: "dial-text" }, chanceText, hint)),
   el("div", { className: "side goal" }, el("small", {}, "Хочу получить"), goalBox, goalKind, target, multipliers));
   fill(root, el("h1", {}, "Апгрейд"), board, el("div", { className: "controls" }, go, again),
-    el("p", { className: "muted" }, `Стрелка в цветной зоне — выигрыш. Маржа ${pct(info.upgrade_margin)} уже учтена в шансе. Целью может быть товар из магазина.`),
+    el("p", { className: "muted" }, "Стрелка в цветной зоне — выигрыш. Целью может быть товар из магазина."),
     el("section", { className: "panel quick-panel" }, el("h2", {}, "Крутить клавишей прямо в игре"),
       el("p", { className: "muted" }, "Нажал клавишу, и апгрейд крутится поверх CS2, меню открывать не надо. Ставка и множитель берутся отсюда."),
       hotkey("Клавиша", "upgrade"), choice("Ставка", "quick.stake_mode", { fixed: "Одна и та же", percent: "Процент от баланса", all: "Весь баланс" }),

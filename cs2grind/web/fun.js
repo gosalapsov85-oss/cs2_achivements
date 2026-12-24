@@ -54,7 +54,7 @@ export async function funView(root) {
     halt.hidden = !data.auto;
     said.className = "wheel-said";
     note.textContent = spin.stage || MODES[spin.mode];
-    sound.start();
+    sound.spin();
     const mine = playing = playWheel(canvas, spin, clock, data.settings.skin, (sector) => { name.textContent = sector.name; });
     const seen = await mine.done;
     if (playing !== mine || closed || !canvas.isConnected) return;
@@ -64,7 +64,7 @@ export async function funView(root) {
     name.textContent = result.title; note.textContent = result.note;
     if (seen) {
       sound.land();
-      if (result.big) { sound.big(); for (const dx of [-0.3, 0, 0.3]) burst(x + dx * box.width, y, ["#ffcf3f", "#ffffff", "#5b7bff", "#f4484f"], 110, 18); }
+      if (result.big) { sound.jackpot(); for (const dx of [-0.3, 0, 0.3]) burst(x + dx * box.width, y, ["#ffcf3f", "#ffffff", "#5b7bff", "#f4484f"], 110, 18); }
       else if (spin.result === "out") sound.lose(); else sound.win();
     }
     // Новый список рисуем, а диск с ответом оставляем до следующего действия.
@@ -175,7 +175,7 @@ export async function funView(root) {
 
   const self = page = { event: async (event) => {
     if (event.type === "fun_spin") { offset = event.now - Date.now() / 1000; data = { ...data, spin: event.spin }; play(event.spin); return; }
-    if (event.type === "fun_time") { toast("Время вышло", { label: "Аукцион", art: "time-bomb" }); sound.defuse(); return; }
+    if (event.type === "fun_time") { toast("Время вышло", { label: "Аукцион", art: "time-bomb" }); sound.time(); return; }
     try { const next = await api("/api/fun"); if (playing) { data = next; halt.hidden = !next.auto; } else take(next); } catch { /* сервер перезапускается */ }
   } };
   if (live(data.spin)) play(data.spin); else { shownSpin = data.spin?.id; draw(true); }

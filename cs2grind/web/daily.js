@@ -49,7 +49,7 @@ export async function dailyView(root) {
     busy = true; draw();
     try {
       const { spin, now } = await api("/api/daily/spin", "POST"), shift = now - Date.now() / 1000;
-      sound.start();
+      sound.spin();
       const seen = await playWheel(canvas, spin, () => Date.now() / 1000 + shift, "rarity", (s) => { said.textContent = s.name; }).done;
       if (seen) {
         const box = canvas.getBoundingClientRect();

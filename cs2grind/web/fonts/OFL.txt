@@ -1,3 +1,7 @@
+Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic), subset to Latin and Cyrillic
+Yeseva One: Copyright 2012 The Yeseva One Project Authors (lemonad@jovanny.ru), with Reserved Font Name "Yeseva"
+Rubik Mono One: Copyright 2015 The Rubik Project Authors (mail@hubertfischer.com)
+Jost: Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type), fixed at weight 700
 Handjet: Copyright 2018 The Handjet Project Authors
 Tektur: Copyright 2023 The Tektur Project Authors
 JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors

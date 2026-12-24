@@ -16,6 +16,7 @@ from .events import (
     Plant, RoundEnd, RoundStart,
 )
 from .money import money
+from .profile import Profile
 from .storage import Store
 
 NOSCOPE_FALLBACK_KILLS = 3
@@ -34,6 +35,8 @@ class Rules:
         self.sides: dict[str, Counter[str]] = {}
         self._watch = KillWatch()
         self.daily = Daily(config, store)
+        self.profile = Profile(config, store)
+        self._dm_price: float = 0  # сколько стоило последнее убийство в DM: хедшот приходит и отдельным пакетом
         # Вне матча (kind == "") правила полные: так работают кнопки debug.
         self.mode = MatchMode()
         self.mission: missions.ActiveMission | None = None
@@ -59,8 +62,10 @@ class Rules:
         try:
             with self.store.transaction():
                 if not self._suspicious(fact, now):
+                    self.profile.on_fact(fact)
                     self._dispatch(fact)
         except Exception:
+            self.profile.forget()
             self.session, self.sides = before, sides  # база откатилась, сессия должна совпадать с ней
             raise
         self.flush()
@@ -198,14 +203,19 @@ class Rules:
                     self._outbox.append({"type": "notice", "title": "Забери награду: F8, «Кейсы»", "label": "Цель на день набрана", "icon": "briefcase"})
                 return
             if self.mode.kind == "deathmatch":
-                extra = per_kill * self._config.section("economy")["dm_headshot"] / 100 if fact.headshot else 0
-                self._credit(per_kill + extra, "Хедшот в DM" if extra else "Убийство в DM")
+                eco = self._config.section("economy")
+                self._dm_price = per_kill + eco["dm_weapons"].get(fact.weapon, 0) if per_kill else 0
+                extra = self._dm_price * eco["dm_headshot"] / 100 if fact.headshot else 0
+                name = WEAPONS.get(fact.weapon) if self._dm_price > per_kill else ""
+                # Половинка десятой округляется в пользу игрока: 1,5 с хедшотом даёт 2,3.
+                self._credit(self._dm_price + extra + 1e-6, ("Хедшот в DM" if extra else "Убийство в DM") + (f": {name}" if name else ""))
             else:
                 self._credit(per_kill, "Убийство")
         elif isinstance(fact, Headshot):
             side["headshots"] += 1
             if self.mode.kind == "deathmatch":
-                self._credit(per_kill * self._config.section("economy")["dm_headshot"] / 100, "Хедшот в DM")
+                extra = self._dm_price * self._config.section("economy")["dm_headshot"] / 100
+                self._credit(money(self._dm_price + extra + 1e-6) - money(self._dm_price + 1e-6), "Хедшот в DM")
         elif isinstance(fact, Death):
             side["deaths"] += 1
             side["streak"] = 0
@@ -343,6 +353,7 @@ class Rules:
     def reset(self) -> None:
         self.store.reset()
         self.mission = None
+        self.profile.forget()
         self.new_session()
         self._start_round(RoundStart(0, self._multi))
 

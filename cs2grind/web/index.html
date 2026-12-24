@@ -11,11 +11,14 @@
 <body>
 <header id="top">
   <nav id="tabs" aria-label="Разделы">
-    <a href="#profile">Профиль</a><a href="#cases">Кейсы</a><a href="#mines">C4</a><a href="#upgrade">Апгрейд</a>
-    <a href="#shop">Магазин</a><a href="#missions">Задания</a><a href="#bets">Ставки</a><a href="#fun">Развлечения</a><a href="#screen">Экран</a><a href="#look">Вид</a><a href="#settings">Настройки</a>
-    <a href="#debug" id="debug-tab" hidden>Проверка</a>
+    <div><a href="#profile" data-icon="spartan-helmet">Профиль</a></div>
+    <div><small>Азарт</small><a href="#cases" data-icon="locked-chest">Кейсы</a><a href="#mines" data-icon="time-bomb">C4</a><a href="#upgrade" data-icon="upgrade">Апгрейд</a><a href="#bets" data-icon="card-ace-spades">Ставки</a></div>
+    <div><small>Цели</small><a href="#missions" data-icon="target-arrows">Задания</a><a href="#shop" data-icon="shopping-bag">Магазин</a></div>
+    <div><small>Стрим</small><a href="#fun" data-icon="cartwheel">Развлечения</a><a href="#screen" data-icon="tv">Экран</a></div>
+    <div><small>Программа</small><a href="#look" data-icon="palette">Вид</a><a href="#settings" data-icon="cog">Настройки</a><a href="#debug" id="debug-tab" data-icon="test-tubes" hidden>Проверка</a></div>
   </nav>
   <div id="wallet"><span id="wallet-icon"></span><b id="balance">0</b></div>
+  <span id="version"></span>
   <button id="leave" type="button" hidden>В игру <kbd>Esc</kbd></button>
 </header>
 <div id="ban" role="status" hidden></div>
