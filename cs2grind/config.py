@@ -10,6 +10,7 @@ from typing import Any
 
 from .achievements import RARE, RARITY_REWARDS
 from .events import WEAPONS
+from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
 
 DEFAULTS: dict[str, Any] = {
@@ -61,16 +62,20 @@ DEFAULTS: dict[str, Any] = {
         "eco_money": 2000,
     },
     "missions": {"enabled": True, "drop_chance": 35, "pool": DEFAULT_POOL},
-    "casino": {"daily_bonus": 100, "upgrade_margin": 5, "big_win": 5},
+    "casino": {"daily_bonus": 100, "upgrade_margin": 5, "mines_margin": 5, "big_win": 5},
     "overlay": {
         "position": "top-left", "x": 40, "y": 40, "scale": 1.0, "opacity": 0.95,
         "sound": True, "volume": 0.6, "click_through": True,
-        "popups": True, "popup_position": "top-center", "popup_seconds": 5,
-        "accent": "amber",
-        "show": {"balance": True, "kd": True, "streak": True, "progress": True, "mission": True},
+        "popups": True, "popup_position": "top-center", "popup_seconds": 5, "popup_scale": 1.0,
+        "margin": 24,
     },
+    "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
+    "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
     "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7"},
 }
+
+
+OLD_ACCENTS = {"amber": "#ffb224", "ice": "#6fd0ff", "lime": "#b6ea4a", "rose": "#ff7f9f", "white": "#f2f1ec"}
 
 
 class ConfigError(Exception):
@@ -90,6 +95,15 @@ def _migrate(data: dict) -> dict:
         for item in RARE:
             if item.rarity in rarity:
                 rewards.setdefault(item.id, rarity[item.rarity])
+    overlay = data.get("overlay", {})
+    accent, show = overlay.pop("accent", None), overlay.pop("show", None)
+    if "look" not in data and (accent or show):
+        hud = {}
+        if accent in OLD_ACCENTS:
+            hud["accent"] = OLD_ACCENTS[accent]
+        if isinstance(show, dict):
+            hud["blocks"] = [b for b in DEFAULT_LOOK["hud"]["blocks"] if show.get(b, True)]
+        data["look"] = {"hud": hud, "menu": {k: v for k, v in hud.items() if k == "accent"}}
     return data
 
 
@@ -117,6 +131,7 @@ class Config:
             if not isinstance(loaded, dict):
                 raise ConfigError(f"{path.name}: ожидался JSON-объект")
         self._data = _merge(DEFAULTS, _migrate(loaded))
+        self._data["look"] = full(self._data["look"])
 
     def section(self, name: str) -> dict:
         with self._lock:
@@ -131,7 +146,7 @@ class Config:
     def set(self, path: list[str], value: Any) -> None:
         """Меняет один вложенный ключ: ["economy", "weapons", "m249"]."""
         with self._lock:
-            node = self._data
+            node: Any = self._data
             for key in path[:-1]:
                 node = node[key]
             node[path[-1]] = value

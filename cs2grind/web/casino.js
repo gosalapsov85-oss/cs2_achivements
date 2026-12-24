@@ -1,10 +1,10 @@
-// Кейсы и апгрейд. Исход уже решён сервером, здесь только показ.
+// Кейсы. Исход уже решён сервером, здесь только показ.
 import { api, burst, coinRain, confirmButton, countUp, el, fail, fill, icon, iconPicker, num, reduced, sound, wait } from "./ui.js";
 
 const CASE_ICONS = ["ammo-box", "briefcase", "cargo-crate", "strongbox", "locked-chest", "gift-trap"];
 const TILE = 156, WINNER = 54, TILES = 62;
 export const casino = { data: null, busy: false, skip: null };
-let app; // { state, setBalance, refresh }
+export let app; // { state, setBalance, refresh }
 export const initCasino = (host) => { app = host; };
 
 // Цвет показывает окупаемость приза: золото от ×20, серый — меньше половины цены.
@@ -18,7 +18,7 @@ function prizeTile(prize, price, extra = null) {
   return el("div", { className: "prize", c: color }, icon(art), el("b", {}, num(prize.value)), el("span", {}, prize.name), extra);
 }
 
-const pct = (n) => `${Number(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}%`;
+export const pct = (n) => `${Number(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}%`;
 
 export async function casesView(root, id) {
   casino.data = await api("/api/casino");
@@ -170,11 +170,11 @@ function roll({ strip, node }, duration, hurry) {
   });
 }
 
-async function bigWin(total, ratio, color) {
+export async function bigWin(total, ratio, color, from = "цены кейса") {
   const amount = el("b");
   const close = el("button", { className: "primary big" }, "Забрать");
   const layer = el("div", { className: "bigwin", c: color, role: "dialog", "aria-label": "Крупный выигрыш" },
-    el("i", { className: "rays" }), el("strong", {}, "Занос!"), amount, el("span", {}, `×${ratio.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} от цены кейса`), close);
+    el("i", { className: "rays" }), el("strong", {}, "Занос!"), amount, el("span", {}, `×${ratio.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} от ${from}`), close);
   document.body.append(layer);
   if (!reduced) document.getElementById("view").animate(
     Array.from({ length: 10 }, () => ({ transform: `translate(${(Math.random() - 0.5) * 18}px, ${(Math.random() - 0.5) * 18}px)` })), { duration: 500 });
@@ -241,81 +241,4 @@ function editor(root, item) {
   fill(root, el("div", { className: "title-row" }, el("a", { href: item ? `#cases/${item.id}` : "#cases", className: "back" }, "Назад"),
     el("h1", {}, item ? "Изменить кейс" : "Новый кейс")), form);
   calc();
-}
-
-// ---------- апгрейд ----------
-export async function upgradeView(root) {
-  casino.data = await api("/api/casino");
-  const margin = casino.data.upgrade_margin / 100;
-  let angle = 0;
-  const wheel = el("div", { className: "wheel" });
-  const pointer = el("i", { className: "pointer" });
-  const chanceText = el("b"), hint = el("span");
-  wheel.append(pointer, el("div", { className: "wheel-text" }, chanceText, hint));
-  const stake = el("input", { type: "number", min: 1, step: 1, value: Math.max(1, Math.min(100, app.state.balance)), required: true });
-  const target = el("input", { type: "number", min: 2, step: 1, required: true });
-  const go = el("button", { className: "primary big" }, "Крутить");
-  const chance = () => (stake.valueAsNumber / target.valueAsNumber) * (1 - margin);
-  const paint = () => {
-    const c = chance(), ok = c >= 0.0001 && c <= 0.9;
-    wheel.className = "wheel";
-    wheel.style.setProperty("--win", `${ok ? c * 360 : 0}deg`);
-    chanceText.textContent = Number.isFinite(c) ? pct(Math.round(c * 10000) / 100) : "0%";
-    hint.textContent = ok ? "шанс" : c > 0.9 ? "цель слишком мала" : "цель слишком велика";
-    go.disabled = !ok;
-  };
-  const times = (k) => { target.value = Math.max(2, Math.ceil(stake.valueAsNumber * k)); paint(); };
-  times(2);
-  stake.oninput = target.oninput = paint;
-  const form = el("form", { className: "panel form", onsubmit: async (event) => {
-    event.preventDefault();
-    if (casino.busy) return;
-    casino.busy = true; go.disabled = true;
-    const [bet, goal] = [stake.valueAsNumber, target.valueAsNumber];
-    try {
-      const result = await api("/api/casino/upgrade", "POST", { stake: bet, target: goal });
-      paint(); go.disabled = true;
-      app.setBalance(app.state.balance - bet);
-      sound.start();
-      const from = angle % 360, to = 360 * 7 + result.roll * 360;
-      await turn(pointer, from, to, reduced ? 1 : 5600);
-      angle = to;
-      wheel.classList.add(result.won ? "hit" : "miss");
-      hint.textContent = result.won ? `+${num(result.win)}` : "мимо";
-      const box = wheel.getBoundingClientRect();
-      if (result.won && goal / bet >= app.bigWin()) await bigWin(goal, goal / bet, "#ffcf3f");
-      else if (result.won) { sound.win(); burst(box.left + box.width / 2, box.top + box.height / 2, ["#58d68d", "#ffcf3f", "#fff"], 130, 16); }
-      else sound.lose();
-      app.setBalance(result.balance);
-      api("/api/casino/reveal", "POST").catch(() => {});
-    } catch (error) { fail(error); }
-    casino.busy = false; go.disabled = false;
-    app.refresh();
-  } },
-    el("label", {}, "Ставка", stake),
-    el("div", { className: "chips" }, [["10%", 0.1], ["50%", 0.5], ["Всё", 1]].map(([label, part]) => el("button", { type: "button", onclick: () => {
-      const k = target.valueAsNumber / stake.valueAsNumber;
-      stake.value = Math.max(1, Math.floor(app.state.balance * part)); times(k);
-    } }, label))),
-    el("label", {}, "Хочу получить", target),
-    el("div", { className: "chips" }, [1.5, 2, 5, 10, 50].map((k) => el("button", { type: "button", onclick: () => times(k) }, `×${k.toLocaleString("ru-RU")}`))),
-    go);
-  fill(root, el("h1", {}, "Апгрейд"), el("div", { className: "upgrade-board" }, wheel, form),
-    el("p", { className: "muted" }, `Стрелка в зелёной зоне — выигрыш. Маржа ${pct(casino.data.upgrade_margin)} уже учтена в шансе.`));
-}
-
-function turn(node, from, to, duration) {
-  return new Promise((done) => {
-    const start = performance.now();
-    let last = 0;
-    const frame = (now) => {
-      const t = Math.min(1, (now - start) / duration);
-      const at = from + (to - from) * (1 - (1 - t) ** 4);
-      node.style.transform = `rotate(${at}deg)`;
-      if (Math.floor(at / 18) !== last) { last = Math.floor(at / 18); sound.tick(); }
-      if (t < 1) requestAnimationFrame(frame);
-      else { sound.land(); done(); }
-    };
-    requestAnimationFrame(frame);
-  });
 }

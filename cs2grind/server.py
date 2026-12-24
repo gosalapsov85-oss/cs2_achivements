@@ -20,8 +20,10 @@ from .debug import SCENARIOS, STYLES, preview
 from .engine import Engine
 from .logparser import parse_line
 from .events import WEAPONS
+from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check, full, preset
 from .missions import METRICS, SCOPES
 from .settings import EDITABLE, SettingError, validate
+from .preview import NoPreview, Previewer
 from .storage import NotEnoughCredits, Store
 
 # В реестре Windows .js бывает записан как text/plain, и браузер отказался бы его выполнять.
@@ -32,10 +34,21 @@ WEB = Path(__file__).parent / "web"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
-def create_app(engine: Engine, store: Store, config: Config, debug: bool = False, local_only: bool = True) -> Flask:
+def image_type(raw: bytes) -> str | None:
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def create_app(engine: Engine, store: Store, config: Config, debug: bool = False, local_only: bool = True,
+               previewer: Previewer | None = None, data_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     casino = Casino(config, store)
-    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
 
     @app.before_request
     def guard():
@@ -128,12 +141,112 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
 
     @app.errorhandler(SettingError)
     @app.errorhandler(CasinoError)
+    @app.errorhandler(LookError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
     @app.errorhandler(NotEnoughCredits)
     def no_credits(_error):
         return jsonify(error="Не хватает кредитов"), 402
+
+    # ---------- внешний вид ----------
+    def look_view() -> dict:
+        return {
+            "look": config.section("look"), "sections": SECTIONS, "fonts": FONTS,
+            "schema": {name: [{"title": title, "fields": fields} for title, fields in groups] for name, groups in SCHEMA.items()},
+            "presets": [{"id": key, "name": name, "note": note, "look": preset(key)} for key, (name, note, _) in PRESETS.items()],
+            "saved": [{"name": item["name"], "look": full(item["look"])} for item in config.section("looks")],
+        }
+
+    def look_changed():
+        engine.submit("publish", {"type": "config"})
+        return jsonify(look_view())
+
+    @app.get("/api/look")
+    def look():
+        return jsonify(look_view())
+
+    @app.post("/api/look")
+    def look_set():
+        data = body()
+        section, key = str(data.get("section")), data.get("key")
+        value = check(section, key, data.get("value"))
+        config.set(["look", section, key], value)
+        return look_changed()
+
+    @app.post("/api/look/apply")
+    def look_apply():
+        """Интерфейс целиком или только его часть: панель от одного, карточки от другого."""
+        data = body()
+        if "preset" in data:
+            source = preset(str(data["preset"]))
+        else:
+            source = full(data.get("look"), strict=True)
+        parts = [p for p in data.get("parts") or SECTIONS if p in SECTIONS]
+        config.update("look", **{part: source[part] for part in parts})
+        return look_changed()
+
+    @app.post("/api/look/saved")
+    def look_save():
+        name = str(body().get("name", "")).strip()
+        if not 1 <= len(name) <= 40:
+            raise LookError("Название: от 1 до 40 символов")
+        saved = [item for item in config.section("looks") if item["name"] != name]
+        if len(saved) >= MAX_SAVED:
+            raise LookError(f"Можно хранить не больше {MAX_SAVED} интерфейсов")
+        config.set(["looks"], [*saved, {"name": name, "look": config.section("look")}])
+        return look_changed()
+
+    @app.delete("/api/look/saved/<path:name>")
+    def look_delete(name: str):
+        config.set(["looks"], [item for item in config.section("looks") if item["name"] != name])
+        return look_changed()
+
+    @app.post("/api/look/render")
+    def look_render():
+        """Картинку рисует тот же код, что и в игре, поэтому образец не расходится с оверлеем."""
+        data = body()
+        if not previewer:
+            abort(503)
+        try:
+            png = previewer.render({
+                "kind": "card" if data.get("kind") == "card" else "hud",
+                "look": full(data["look"]) if "look" in data else config.section("look"),
+                "style": data.get("style") if data.get("style") in STYLES else "legendary",
+                "age": min(20.0, max(0.0, float(data.get("age", 9)))), "credit": bool(data.get("credit")),
+            })
+        except (NoPreview, TypeError, ValueError):
+            abort(503)
+        return Response(png, mimetype="image/png")
+
+    @app.post("/api/look/demo")
+    def look_demo():
+        """Показать на настоящем оверлее, прогресс не меняется."""
+        style = body().get("style")
+        engine.submit("publish", {**preview(style if style in STYLES else "legendary"), "reward": 2500})
+        engine.submit("publish", {"type": "credit", "amount": 40, "reason": "Проба", "balance": store.stat("balance")})
+        return jsonify(ok=True)
+
+    # ---------- своя картинка C4: лежит только на этом компьютере, в data/ ----------
+    @app.get("/api/art/c4")
+    def art():
+        if data_dir and (data_dir / "c4.png").exists():
+            return send_from_directory(data_dir.resolve(), "c4.png", mimetype=image_type((data_dir / "c4.png").read_bytes()))
+        return send_from_directory(WEB, "c4.svg")
+
+    @app.put("/api/art/c4")
+    def art_save():
+        raw = request.get_data()
+        if not data_dir or not image_type(raw):
+            return jsonify(error="Нужна картинка PNG, JPEG или WebP"), 400
+        (data_dir / "c4.png").write_bytes(raw)
+        return jsonify(ok=True)
+
+    @app.delete("/api/art/c4")
+    def art_delete():
+        if data_dir:
+            (data_dir / "c4.png").unlink(missing_ok=True)
+        return jsonify(ok=True)
 
     # ---------- кейсы ----------
     @app.get("/api/casino")
@@ -148,7 +261,24 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.post("/api/casino/upgrade")
     def casino_upgrade():
         data = body()
-        return jsonify(casino.upgrade(data.get("stake"), data.get("target")))
+        return jsonify(casino.upgrade(data.get("stake"), data.get("target"), data.get("item")))
+
+    @app.get("/api/mines")
+    def mines():
+        return jsonify(casino.mines_view())
+
+    @app.post("/api/mines/start")
+    def mines_start():
+        data = body()
+        return jsonify(casino.mines_start(data.get("stake"), data.get("bombs")))
+
+    @app.post("/api/mines/press")
+    def mines_press():
+        return jsonify(casino.mines_press(body().get("cell")))
+
+    @app.post("/api/mines/cash")
+    def mines_cash():
+        return jsonify(casino.mines_cash())
 
     @app.post("/api/casino/reveal")
     def casino_reveal():

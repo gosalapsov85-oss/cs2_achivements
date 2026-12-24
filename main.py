@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
-import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from cs2grind.config import Config, ConfigError
 from cs2grind.engine import Engine
+from cs2grind.preview import Previewer
 from cs2grind.logparser import LogTailer, find_console_log
 from cs2grind.server import PortInUse, create_app, start_server
 from cs2grind.storage import Store
@@ -35,6 +36,22 @@ def setup_logging(data: Path) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
 
 
+def enable_previews(previewer: Previewer):
+    """Без оверлея образцы на странице «Вид» всё равно рисует Qt, если он установлен."""
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PyQt6.QtGui import QGuiApplication
+
+        from cs2grind.overlay.samples import render
+    except ImportError as exc:
+        logging.getLogger("main").warning("Образцы оформления недоступны: %s", exc)
+        return None
+    app = QGuiApplication(sys.argv[:1])
+    previewer.painter = render
+    return app
+
+
 def main() -> int:
     args = parse_args()
     data = ROOT / "data"
@@ -50,7 +67,8 @@ def main() -> int:
     store = Store(data / ("profile.debug.db" if args.debug else "profile.db"))
     engine = Engine(config, store)
     host, port = args.host or config.section("server")["host"], config.section("server")["port"]
-    app = create_app(engine, store, config, args.debug, local_only=host in ("127.0.0.1", "localhost"))
+    previewer = Previewer()
+    app = create_app(engine, store, config, args.debug, host in ("127.0.0.1", "localhost"), previewer, data)
     try:
         server = start_server(app, host, port)
     except PortInUse:
@@ -73,11 +91,12 @@ def main() -> int:
 
     try:
         if args.no_overlay:
+            previewer.app = enable_previews(previewer)  # Qt живёт, пока на него есть ссылка
             while True:
-                time.sleep(1)
+                previewer.run_pending(wait=1)
         from cs2grind.overlay.app import run_overlay
 
-        return run_overlay(engine, config, ROOT / "sounds", url)
+        return run_overlay(engine, config, ROOT / "sounds", url, previewer)
     except KeyboardInterrupt:
         return 0
     finally:

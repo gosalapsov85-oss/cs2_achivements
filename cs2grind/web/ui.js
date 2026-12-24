@@ -2,6 +2,7 @@
 export const icons = await (await fetch("/static/icons.json")).json();
 export const num = (n) => Number(n).toLocaleString("ru-RU");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const fx = { amount: 1 }; // сколько монет и искр, задаётся в «Виде»
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // Названия и ники вводят люди, поэтому строки вставляются только как текст.
@@ -12,13 +13,13 @@ export function el(tag, props = {}, ...children) {
     else if (key.startsWith("aria-")) node.setAttribute(key, value);
     else if (value !== undefined) node[key] = value;
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
 
 // В отличие от replaceChildren пропускает null и false.
 export function fill(root, ...children) {
-  root.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  root.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
 }
 
 export function icon(name, className = "icon") {
@@ -95,10 +96,30 @@ function note(freq, start, length, { type = "sine", gain = 0.3, slide = 0 } = {}
   osc.start(at);
   osc.stop(at + length + 0.02);
 }
+function rumble(length) {
+  if (!audio.on || !audio.volume) return;
+  audio.ctx ??= new AudioContext();
+  const { ctx } = audio, buffer = ctx.createBuffer(1, ctx.sampleRate * length, ctx.sampleRate), data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2.5;
+  const source = ctx.createBufferSource(), low = ctx.createBiquadFilter(), amp = ctx.createGain();
+  source.buffer = buffer;
+  low.type = "lowpass";
+  low.frequency.setValueAtTime(5000, ctx.currentTime);
+  low.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + length);
+  amp.gain.value = 0.9 * audio.volume;
+  source.connect(low).connect(amp).connect(ctx.destination);
+  source.start();
+}
 export const sound = {
   tick: () => note(1500, 0, 0.035, { type: "square", gain: 0.09, slide: 700 }),
   start: () => { note(90, 0, 0.35, { type: "sawtooth", gain: 0.2, slide: 340 }); },
   land: () => { note(170, 0, 0.3, { gain: 0.6, slide: 50 }); note(900, 0, 0.12, { type: "triangle" }); },
+  beep: (high) => note(high ? 2350 : 1950, 0, 0.07, { type: "square", gain: 0.12 }),
+  press: () => { note(420, 0, 0.05, { type: "square", gain: 0.12 }); },
+  safe: (step) => { note(620 * 1.09 ** step, 0, 0.16, { type: "triangle", gain: 0.4 }); note(930 * 1.09 ** step, 0.06, 0.22, { type: "triangle", gain: 0.3 }); },
+  heart: () => { note(62, 0, 0.14, { gain: 0.8 }); note(55, 0.16, 0.16, { gain: 0.6 }); },
+  defuse: () => [880, 1175, 1568].forEach((f, i) => note(f, i * 0.09, 0.3, { type: "square", gain: 0.12 })),
+  boom: () => { rumble(1.7); note(130, 0, 1.2, { gain: 0.9, slide: 28 }); note(60, 0.05, 1.5, { type: "sawtooth", gain: 0.3, slide: 24 }); },
   lose: () => { note(240, 0.05, 0.3, { type: "triangle", slide: 120 }); },
   win: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.08, 0.45, { type: "triangle" })),
   big: () => {
@@ -113,6 +134,7 @@ const canvas = document.getElementById("fx");
 let bits = [], running = false;
 export function burst(x, y, colors, count = 70, power = 13) {
   if (reduced) return;
+  count = Math.round(count * fx.amount);
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2, speed = (0.25 + Math.random()) * power;
     bits.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - power * 0.4, g: 0.34, life: 1,
@@ -124,7 +146,7 @@ export function coinRain(ms = 3200) {
   if (reduced) return;
   const end = performance.now() + ms;
   const drop = () => {
-    for (let i = 0; i < 5; i++) bits.push({ x: Math.random() * innerWidth, y: -30, vx: (Math.random() - 0.5) * 2, vy: 4 + Math.random() * 6,
+    for (let i = 0; i < 5 * fx.amount; i++) bits.push({ x: Math.random() * innerWidth, y: -30, vx: (Math.random() - 0.5) * 2, vy: 4 + Math.random() * 6,
       g: 0.16, life: 1, fade: 0.004, size: 11 + Math.random() * 11, coin: true, spin: Math.random() * 6 });
     play();
     if (performance.now() < end) setTimeout(drop, 40);

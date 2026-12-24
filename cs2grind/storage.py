@@ -28,12 +28,13 @@ CREATE TABLE IF NOT EXISTS cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
     margin REAL NOT NULL, prizes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS drops (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT NOT NULL,
     prize TEXT NOT NULL, cost INTEGER NOT NULL, win INTEGER NOT NULL
 );
 """
-PROGRESS_TABLES = ("stats", "achievements", "history", "purchases", "drops")
+PROGRESS_TABLES = ("games", "stats", "achievements", "history", "purchases", "drops")
 VERSION = 2
 
 STARTER_CASES = (
@@ -197,6 +198,17 @@ class Store:
             "INSERT INTO drops (ts, source, prize, cost, win) VALUES (?, ?, ?, ?, ?)",
             (time.time(), source, prize, cost, win),
         )
+
+    def game(self, key: str) -> dict | None:
+        """Незаконченная партия: переживает закрытие меню и перезапуск."""
+        row = next(iter(self._rows("SELECT data FROM games WHERE id = ?", (key,))), None)
+        return json.loads(row["data"]) if row else None
+
+    def save_game(self, key: str, data: dict | None) -> None:
+        if data is None:
+            self._db.execute("DELETE FROM games WHERE id = ?", (key,))
+        else:
+            self._db.execute("INSERT OR REPLACE INTO games VALUES (?, ?)", (key, json.dumps(data)))
 
     def drops(self, limit: int = 20) -> list[dict]:
         return self._rows("SELECT * FROM drops ORDER BY id DESC LIMIT ?", (limit,))

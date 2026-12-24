@@ -15,6 +15,7 @@ from .storage import NotEnoughCredits, Store
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
 MAX_OPEN = 5
 MAX_AMOUNT = 1_000_000_000
+CELLS = 12  # клавиатура C4, 3 на 4
 
 
 class CasinoError(ValueError):
@@ -119,7 +120,13 @@ class Casino:
                 wins.append({"index": index, **prize})
             return {"price": price, "wins": wins, "balance": self._store.stat("balance")}
 
-    def upgrade(self, stake: int, target: int) -> dict:
+    def upgrade(self, stake: int, target: int, item_id: int | None = None) -> dict:
+        """Ставка против суммы или против товара из магазина."""
+        item = self._store.shop_item(item_id) if item_id is not None else None
+        if item_id is not None:
+            if not item:
+                raise CasinoError("Такого товара уже нет")
+            target = item["price"]
         for value in (stake, target):
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_AMOUNT:
                 raise CasinoError("Ставка и цель должны быть целыми числами больше нуля")
@@ -131,13 +138,99 @@ class Casino:
             roll = secrets.randbelow(10**9) / 10**9
             won = roll < chance
             if won:
-                self._store.add_credits(target, "Апгрейд удался", "upgrade")
-            self._store.add_drop("Апгрейд", f"×{target / stake:.2f}".rstrip("0").rstrip("."), stake, target if won else 0)
+                if item:
+                    self._store.add_purchase({**item, "price": stake})
+                else:
+                    self._store.add_credits(target, "Апгрейд удался", "upgrade")
+            prize = item["name"] if item else f"×{target / stake:.2f}".rstrip("0").rstrip(".")
+            self._store.add_drop("Апгрейд", prize, stake, target if won else 0)
             return {"won": won, "roll": roll, "chance": chance, "win": target if won else 0,
                     "balance": self._store.stat("balance")}
 
     def upgrade_chance(self, stake: int, target: int) -> float:
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)
+
+    # ---------- мины на C4 ----------
+    def mines_multiplier(self, bombs: int, opened: int, margin: float) -> float:
+        """Честный множитель 1 / P(дожить до этой клетки) минус маржа."""
+        if not opened:
+            return 1.0
+        return math.comb(CELLS, opened) / math.comb(CELLS - bombs, opened) * (1 - margin / 100)
+
+    def mines_payout(self, game: dict, opened: int) -> int:
+        return math.floor(game["stake"] * self.mines_multiplier(game["bombs"], opened, game["margin"]) + 1e-9)
+
+    def mines_view(self) -> dict:
+        """Где лежат бомбы, до конца партии не выдаём."""
+        game, margin = self._store.game("mines"), self._config.section("casino")["mines_margin"]
+        out = {
+            "margin": margin, "game": None, "big_win": self._config.section("casino")["big_win"],
+            "ladders": {b: [round(self.mines_multiplier(b, k, margin), 4) for k in range(1, CELLS - b + 1)]
+                        for b in range(1, CELLS)},
+        }
+        if game:
+            safe = CELLS - game["bombs"]
+            out["game"] = {
+                "stake": game["stake"], "bombs": game["bombs"], "opened": game["opened"],
+                "payout": self.mines_payout(game, len(game["opened"])) if game["opened"] else 0,
+                "ladder": [self.mines_payout(game, k) for k in range(1, safe + 1)],
+            }
+        return out
+
+    def mines_start(self, stake: int, bombs: int) -> dict:
+        for value, high, what in ((stake, MAX_AMOUNT, "Ставка"), (bombs, CELLS - 1, "Бомбы")):
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
+                raise CasinoError(f"{what}: нужно целое число от 1 до {high}")
+        with self._store.transaction():
+            if self._store.game("mines"):
+                raise CasinoError("Сначала закончите начатую партию")
+            self._store.spend(stake, "Ставка на C4", "mines")
+            self._store.save_game("mines", {
+                "stake": stake, "bombs": bombs, "opened": [],
+                "margin": self._config.section("casino")["mines_margin"],  # смена маржи не влияет на начатую партию
+                "cells": sorted(secrets.SystemRandom().sample(range(CELLS), bombs)),
+            })
+            return {**self.mines_view(), "balance": self._store.stat("balance")}
+
+    def mines_press(self, cell: int) -> dict:
+        with self._store.transaction():
+            game = self._mines_game()
+            if isinstance(cell, bool) or not isinstance(cell, int) or not 0 <= cell < CELLS or cell in game["opened"]:
+                raise CasinoError("Эту кнопку нажать нельзя")
+            if cell in game["cells"]:
+                self._store.save_game("mines", None)
+                self._store.add_drop("C4", f"Взрыв, бомб: {game['bombs']}", game["stake"], 0)
+                return self._mines_end("boom", game, 0)
+            game["opened"].append(cell)
+            if len(game["opened"]) == CELLS - game["bombs"]:
+                return self._mines_pay(game)
+            self._store.save_game("mines", game)
+            return {"result": "safe", **self.mines_view(), "balance": self._store.stat("balance")}
+
+    def mines_cash(self) -> dict:
+        with self._store.transaction():
+            game = self._mines_game()
+            if not game["opened"]:
+                raise CasinoError("Сначала откройте хотя бы одну кнопку")
+            return self._mines_pay(game)
+
+    def _mines_game(self) -> dict:
+        game = self._store.game("mines")
+        if not game:
+            raise CasinoError("Партия ещё не начата")
+        return game
+
+    def _mines_pay(self, game: dict) -> dict:
+        win = self.mines_payout(game, len(game["opened"]))
+        self._store.save_game("mines", None)
+        if win:
+            self._store.add_credits(win, "C4 обезврежена", "mines")
+        self._store.add_drop("C4", f"Открыто {len(game['opened'])}", game["stake"], win)
+        return self._mines_end("won", game, win)
+
+    def _mines_end(self, result: str, game: dict, win: int) -> dict:
+        return {"result": result, "cells": game["cells"], "opened": game["opened"], "stake": game["stake"], "win": win,
+                "balance": self._store.stat("balance")}
 
     # ---------- бонус дня ----------
     def bonus_state(self) -> dict:

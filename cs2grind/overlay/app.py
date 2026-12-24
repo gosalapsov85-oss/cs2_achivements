@@ -6,22 +6,26 @@ import signal
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QPoint, QRectF, Qt, QTimer, QUrl
+from PyQt6.QtCore import QObject, QPoint, QRectF, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from ..config import Config
 from ..engine import Engine
+from ..preview import Previewer
 from .hotkeys import Hotkeys
 from .hud import Hud
 from .menu import Menu, open_menu
 from .popups import Popups
+from .samples import render
 from .sound import Sounds
-from .theme import ACCENTS, INK, icon, load_fonts, slanted
+from .theme import icon, load_fonts, shape_path
 
 
 class Overlay(QObject):
-    def __init__(self, engine: Engine, config: Config, sounds: Path, profile_url: str):
+    preview_asked = pyqtSignal()
+
+    def __init__(self, engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer | None = None):
         super().__init__()
         self.engine, self.config, self.profile_url = engine, config, profile_url
         load_fonts()
@@ -35,6 +39,10 @@ class Overlay(QObject):
         self._menu_page = "cases"
         self._position = cfg["position"]
         self.visible = True
+        if previewer:  # сигнал из потока Flask доставляется в главный поток
+            self.preview_asked.connect(previewer.run_pending)
+            previewer.wake = self.preview_asked.emit
+            previewer.painter = render
 
         self.channel = engine.bus.subscribe()
         self._save_timer = QTimer(self, interval=400, singleShot=True)
@@ -60,10 +68,8 @@ class Overlay(QObject):
         pixmap.fill(Qt.GlobalColor.transparent)
         p = QPainter(pixmap)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(ACCENTS["amber"]))
-        p.drawPolygon(slanted(QRectF(2, 4, 60, 56), 12))
-        icon(p, QRectF(8, 10, 44, 44), "two-coins", INK)
+        p.fillPath(shape_path(QRectF(2, 4, 60, 56), "slanted", 12), QColor("#ffb224"))
+        icon(p, QRectF(8, 10, 44, 44), "two-coins", QColor("#14110a"))
         p.end()
         self.icon = QIcon(pixmap)
         self.tray = QSystemTrayIcon(self.icon, self)
@@ -186,8 +192,9 @@ class Overlay(QObject):
         if self.hud.movable == cfg["click_through"]:
             self.hud.movable = not cfg["click_through"]
             self.hud.set_click_through(cfg["click_through"])
-        self.hud.apply(cfg)
-        self.popups.apply(cfg)
+        look = self.config.section("look")
+        self.hud.apply(cfg, look["hud"])
+        self.popups.apply(cfg, look["cards"])
         self.sounds.set_volume(cfg["volume"] if cfg["sound"] else 0)
 
     def close(self) -> None:
@@ -199,10 +206,10 @@ class Overlay(QObject):
         self.tray.hide()
 
 
-def run_overlay(engine: Engine, config: Config, sounds: Path, profile_url: str) -> int:
+def run_overlay(engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer) -> int:
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    overlay = Overlay(engine, config, sounds, profile_url)
+    overlay = Overlay(engine, config, sounds, profile_url, previewer)
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     code = app.exec()
     overlay.close()
