@@ -523,3 +523,40 @@ def test_disabled_achievement_is_not_given_but_stats_count():
         g.rules.handle(Kill("ak47", flags={"blind"}))
     assert not g.store.unlocked() and g.store.stat("aces") == 1
     assert not next(r for r in g.rules.snapshot()["rare"] if r["id"] == "blind_rage")["enabled"]
+
+
+@pytest.mark.parametrize("name, mode, phase", [
+    ("aim_botz", "casual", "live"), ("aim_botz", "custom", "warmup"), ("workshop/3070244462/aim_botz", "casual", "warmup"),
+    ("aim_botz", "deathmatch", "live"), ("de_training", "custom", "live"),
+])
+def test_training_maps_pay_for_every_kill(name, mode, phase):
+    g = Game(mode=mode)
+    g.p["map"].update(name=name, phase=phase)
+    g.send()
+    for _ in range(3):
+        g.kill()
+    g.wait()
+    assert g.store.stat("balance") == 0.3
+    assert g.rules.sides["workshop"]["kills"] == 3
+
+
+def test_frozen_scoreboard_on_a_training_map():
+    g = Game(mode="custom")
+    g.p["map"]["name"] = "aim_botz"
+    g.send()
+    for i in range(1, 4):  # растёт только счётчик раунда
+        g.state["round_kills"] = i
+        g.send()
+    g.stats["kills"] = 3  # табло догнало: второй раз не платим
+    g.send()
+    g.wait()
+    assert g.store.stat("balance") == 0.3
+
+
+def test_official_warmup_is_still_free():
+    g = Game()
+    g.p["map"]["phase"] = "warmup"
+    g.send()
+    g.kill()
+    g.wait()
+    assert g.store.stat("balance") == 0

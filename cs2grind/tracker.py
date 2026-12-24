@@ -8,6 +8,7 @@ GSI — основной источник: он надёжно сообщает,
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -18,6 +19,8 @@ from .events import (
 )
 from .logparser import LogAction, LogKill, LogStatus
 
+log = logging.getLogger(__name__)
+OFFICIAL = ("de_", "cs_", "ar_")  # так начинаются имена всех карт Valve
 COMPETITIVE = {"competitive", "scrimcomp2v2", "scrimcomp5v5"}
 CREDIT_TTL = 5.0          # сколько ждём строку лога для убийства, засчитанного по GSI
 ROUND_END_DELAY = 1.0     # даём логу дописать последние убийства раунда
@@ -51,6 +54,7 @@ class _Own:
     assists: int
     mvps: int
     score: int
+    round_kills: int
     round_hs: int
     hp: int
     money: int | None
@@ -85,6 +89,8 @@ class Tracker:
         self._team = ""
         self._mode = ""
         self._sent_mode = None
+        self._logged = None
+        self._bot_kills = [0, 0]  # с начала карты: по табло и по счётчику раунда
         self._round_started_at = -1e9
         self._map_phase: str | None = None
         self._round_phase: str | None = None
@@ -110,7 +116,14 @@ class Tracker:
     def in_match(self) -> bool:
         return bool(self.map_name)
 
+    def _is_workshop(self) -> bool:
+        """CS2 может прислать и workshop/3070244462/aim_botz, и просто aim_botz."""
+        name = self.map_name.lower()
+        return bool(name) and ("workshop" in name or self._mode == "custom" or not name.startswith(OFFICIAL))
+
     def _active(self) -> bool:
+        if self._is_workshop():  # тренировочные карты держат бесконечную разминку
+            return True
         if self._map_phase == "warmup":
             return self._config.section("tracking")["count_warmup"]
         return self._map_phase is not None
@@ -119,7 +132,7 @@ class Tracker:
         farm = self._config.section("antifarm")
         if farm["enabled"] and is_farm_map(self.map_name, farm["maps"]):
             return "farm"
-        if "workshop" in self.map_name.lower():
+        if self._is_workshop():
             return "workshop"
         if self._is_round_mode():
             return "match"
@@ -177,6 +190,10 @@ class Tracker:
         # После смерти GSI присылает данные того, за кем наблюдаем. Чужое не засчитываем.
         is_own = bool(steamid) and player.get("steamid") == steamid
         first = self._map_phase is None
+        if (seen := (self.map_name, self._mode, phase, is_own)) != self._logged and is_own or self._logged is None:
+            self._logged = seen  # по этой строке в app.log видно, почему карта не оплачивается
+            log.info("Карта %s, режим %s, фаза %s, награды: %s, данные свои: %s", self.map_name, self._mode or "?", phase,
+                     mode.kind, "да" if is_own else "нет")
         # Статистика до смены фазы: убийство последнего раунда должно попасть в свой раунд.
         previous_phase, self._map_phase = self._map_phase, phase
         if is_own:
@@ -210,6 +227,7 @@ class Tracker:
             assists=_int(stats.get("assists"), 0),
             mvps=_int(stats.get("mvps"), 0),
             score=_int(stats.get("score"), 0),
+            round_kills=_int(state.get("round_kills"), 0),
             round_hs=_int(state.get("round_killhs"), 0),
             hp=_int(state.get("health"), 0),
             money=_int(state.get("money")),
@@ -229,6 +247,13 @@ class Tracker:
 
         shots = self._update_weapons(prev, cur, now)
         new_kills = cur.kills - prev.kills if cur.kills >= prev.kills else (cur.kills if per_round else 0)
+        if self._is_workshop() and not per_round:
+            # На тренировочной карте табло может стоять на месте, тогда выручает счётчик раунда.
+            # Берём тот, что ушёл дальше: одно убийство в обоих счётчиках дважды не засчитается.
+            before = max(self._bot_kills)
+            self._bot_kills[0] += new_kills
+            self._bot_kills[1] += cur.round_kills - prev.round_kills if cur.round_kills >= prev.round_kills else cur.round_kills
+            new_kills = max(self._bot_kills) - before
         new_hs = cur.round_hs - prev.round_hs if cur.round_hs >= prev.round_hs else cur.round_hs
         if self._active():
             self._add_gsi_kills(prev, cur, new_kills, new_hs, shots, now)

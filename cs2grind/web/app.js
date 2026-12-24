@@ -63,14 +63,14 @@ function drawProfile(root) {
   const s = app.state, side = s.sides || {}, kd = (x) => ((x.kills || 0) / Math.max(x.deaths || 0, 1)).toFixed(2);
   const status = [[s.status.gsi, "GSI на связи", "GSI: нет данных"], [s.status.log, "console.log найден", "console.log не найден"],
     [s.status.killfeed, "Киллфид из лога", "Киллфид по GSI"]];
-  const mode = { match: "Полные награды", deathmatch: "DM: только за убийства", workshop: "Мастерская: 0,1 за убийство", other: "Режим без наград", farm: "Карта для накрутки: не считаем" }[s.status.rewards];
+  const mode = { match: "Полные награды", deathmatch: "DM: только за убийства", workshop: `Мастерская: ${num(settings.economy.side_modes.workshop)} за убийство`, other: "Режим без наград", farm: "Карта для накрутки: не считаем" }[s.status.rewards];
   const table = [["Убийства", "kills"], ["Смерти", "deaths"], ["Хедшоты", "headshots"], ["Победы в матчах", "match_wins"], ["Победы в раундах", "round_wins"],
     ["Эйсы", "aces"], ["Клатчи", "clutches"], ["MVP", "mvps"], ["Дефьюзы", "defuses"], ["Лучший стрик", "best_streak"], ["Задания", "missions"], ["Заработано", "credits"]];
   const rare = s.rare.filter((r) => r.enabled), grind = s.grind.filter((g) => g.enabled);
   root.replaceChildren(
     el("div", { className: "hero" },
       el("div", {}, el("h1", {}, s.status.player || "Профиль"),
-        el("ul", { className: "status" }, status.map(([on, yes, no]) => el("li", { className: on ? "on" : "" }, on ? yes : no)), mode && el("li", { className: "on" }, mode))),
+        el("ul", { className: "status" }, status.map(([on, yes, no]) => el("li", { className: on ? "on" : "" }, on ? yes : no)), mode && el("li", { className: "on" }, `${mode}, ${s.status.map.split("/").pop()}`))),
       el("dl", { className: "figures" }, [["K/D матчей", kd(s.session)], ["K/D в DM", kd(side.deathmatch || {})], side.workshop && ["K/D мастерской", kd(side.workshop)], ["Стрик", s.session.streak || 0], ["Побед подряд", s.stats.win_streak || 0]]
         .filter(Boolean).map(([k, v]) => el("div", {}, el("dd", {}, v), el("dt", {}, k))))),
     el("h2", {}, `Редкие достижения: ${rare.filter((r) => r.unlocked_at).length} из ${rare.length}`),
