@@ -1,11 +1,12 @@
 // Апгрейд: ставка против суммы или товара. Исход приходит с сервера до прокрутки, колесо его только показывает.
 import { api, burst, el, fail, fill, icon, num, reduced, sound, tenth, toast } from "./ui.js";
+import { choice, hotkey, number } from "./settings.js";
 import { app, bigWin, casino, pct } from "./casino.js";
 
-const TICKS = 72;
-const zoneColor = (chance) => (chance >= 0.4 ? "#4fd486" : chance >= 0.15 ? "#ffc13d" : chance >= 0.05 ? "#ff8a3c" : "#ff4d4d");
+export const TICKS = 72;
+export const zoneColor = (chance) => (chance >= 0.4 ? "#4fd486" : chance >= 0.15 ? "#ffc13d" : chance >= 0.05 ? "#ff8a3c" : "#ff4d4d");
 
-function drawDial(canvas, { chance, angle, trail = 0, state = "" }) {
+export function drawDial(canvas, { chance, angle, trail = 0, state = "" }) {
   const size = canvas.clientWidth * devicePixelRatio;
   if (!size) return;
   if (canvas.width !== Math.round(size)) canvas.width = canvas.height = Math.round(size);
@@ -167,7 +168,13 @@ export async function upgradeView(root) {
   el("div", { className: "dial" }, canvas, el("div", { className: "dial-text" }, chanceText, hint)),
   el("div", { className: "side goal" }, el("small", {}, "Хочу получить"), goalBox, goalKind, target, multipliers));
   fill(root, el("h1", {}, "Апгрейд"), board, el("div", { className: "controls" }, go, again),
-    el("p", { className: "muted" }, `Стрелка в цветной зоне — выигрыш. Маржа ${pct(info.upgrade_margin)} уже учтена в шансе. Целью может быть товар из магазина.`));
+    el("p", { className: "muted" }, `Стрелка в цветной зоне — выигрыш. Маржа ${pct(info.upgrade_margin)} уже учтена в шансе. Целью может быть товар из магазина.`),
+    el("section", { className: "panel quick-panel" }, el("h2", {}, "Крутить клавишей прямо в игре"),
+      el("p", { className: "muted" }, "Нажал клавишу, и апгрейд крутится поверх CS2, меню открывать не надо. Ставка и множитель берутся отсюда."),
+      hotkey("Клавиша", "upgrade"), choice("Ставка", "quick.stake_mode", { fixed: "Одна и та же", percent: "Процент от баланса", all: "Весь баланс" }),
+      number("Сколько ставить", "quick.stake", { min: low, max: 1e9 }), number("Процент от баланса", "quick.percent", { min: 1, max: 100 }),
+      number("Во сколько раз поднять", "quick.factor", { min: 1.1, max: 1000 }), number("Сколько секунд крутить", "quick.seconds", { min: 2, max: 20 }),
+      el("div", { className: "controls left" }, el("button", { type: "button", onclick: () => api("/api/casino/quick", "POST").catch(fail) }, "Крутануть сейчас"))));
   target.value = stake.valueAsNumber * 2;
   paint();
   new ResizeObserver(() => { if (!casino.busy) drawDial(canvas, { chance: valid() ? chance() : 0, angle }); }).observe(canvas);

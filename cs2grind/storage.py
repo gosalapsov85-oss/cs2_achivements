@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
     margin REAL NOT NULL, prizes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS drops (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT NOT NULL,
@@ -63,6 +64,7 @@ class Store:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self._veil = (0.0, 0)  # до какого времени и какой выигрыш не показывать
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
@@ -212,6 +214,22 @@ class Store:
             self._db.execute("DELETE FROM games WHERE id = ?", (key,))
         else:
             self._db.execute("INSERT OR REPLACE INTO games VALUES (?, ?)", (key, json.dumps(data)))
+
+    def board(self, key: str) -> dict | None:
+        """Лоты аукциона: не прогресс, при сбросе остаются."""
+        row = next(iter(self._rows("SELECT data FROM boards WHERE id = ?", (key,))), None)
+        return json.loads(row["data"]) if row else None
+
+    def save_board(self, key: str, data: dict) -> None:
+        self._db.execute("INSERT OR REPLACE INTO boards VALUES (?, ?)", (key, json.dumps(data, ensure_ascii=False)))
+
+    def veil(self, amount: float, seconds: float) -> None:
+        """Выигрыш уже зачислен, но до конца прокрутки баланс его не выдаёт."""
+        self._veil = (time.time() + seconds, amount)
+
+    def shown_balance(self) -> int | float:
+        until, amount = self._veil
+        return money(max(0, self.stat("balance") - (amount if time.time() < until else 0)))
 
     def drops(self, limit: int = 20) -> list[dict]:
         return self._rows("SELECT * FROM drops ORDER BY id DESC LIMIT ?", (limit,))

@@ -14,7 +14,7 @@ from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
 
 FARM_MAPS = ["stattrak", "stattrack", "stat_track", "farm", "achiev", "boost", "idle", "afk", "autokill"]
-VERSION = 2
+VERSION = 3
 
 DEFAULTS: dict[str, Any] = {
     "version": VERSION,
@@ -67,7 +67,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "missions": {"enabled": True, "drop_chance": 35, "pool": DEFAULT_POOL},
     "antifarm": {
-        "enabled": True, "ban_minutes": 5, "kills_per_second": 6, "kills_per_half_minute": 20,
+        "enabled": True, "ban_minutes": 5, "kills_per_second": 8,
+        "map_kills": 4000, "map_minutes": 10,  # набралось и то и другое — считаем только после перезахода на карту
         "maps": FARM_MAPS,  # части названий карт, на которых ничего не считается
     },
     "casino": {"min_stake": 10, "daily_bonus": 100, "upgrade_margin": 5, "mines_margin": 5, "big_win": 5},
@@ -79,7 +80,14 @@ DEFAULTS: dict[str, Any] = {
     },
     "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
-    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7"},
+    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11"},
+    # Апгрейд по клавише прямо в игре.
+    "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5},
+    "fun": {
+        "mode": "classic", "equal": False, "spin_from": 8, "spin_to": 12, "auto_next": True, "pause": 3, "race_goal": 3,
+        "remove_winner": False, "timer_minutes": 10, "extend_below": 30, "extend_seconds": 60, "spin_on_end": False,
+        "panel": False, "panel_place": "right", "panel_lots": 5, "place": "center", "size": 70, "skin": "rarity",
+    },
 }
 
 
@@ -100,6 +108,10 @@ def _migrate(data: dict) -> dict:
     side = economy.get("side_modes", {})
     if "version" not in data and side.get("workshop") == 0:  # раньше мастерская не оплачивалась
         side["workshop"] = DEFAULTS["economy"]["side_modes"]["workshop"]
+    farm = data.get("antifarm", {})
+    farm.pop("kills_per_half_minute", None)
+    if data.get("version", 0) < 3 and farm.get("kills_per_second") == 6:  # прежний порог ловил обычную тренировку
+        farm["kills_per_second"] = DEFAULTS["antifarm"]["kills_per_second"]
     rarity = achievements.pop("rarity_rewards", None)
     if isinstance(rarity, dict):
         rewards = achievements.setdefault("rewards", {})

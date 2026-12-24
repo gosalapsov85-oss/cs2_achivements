@@ -100,7 +100,7 @@ def main() -> int:
                 previewer.run_pending(wait=1)
         from cs2grind.overlay.app import run_overlay
 
-        return run_overlay(engine, config, ROOT / "sounds", url, previewer)
+        return run_overlay(engine, config, ROOT / "sounds", url, previewer, app.config["ACTIONS"])
     except KeyboardInterrupt:
         return 0
     finally:

@@ -55,6 +55,8 @@ def blocks(look: dict, state: dict) -> list[dict]:
     if left := ban_left(state):
         out.append({"kind": "stat", "key": "ban", "icon": "time-bomb", "label": "Не считаем", "value": f"{left // 60}:{left % 60:02}",
                     "extra": "накрутка", "hot": True})
+    elif state.get("worn"):
+        out.append({"kind": "stat", "key": "ban", "icon": "time-bomb", "label": "Не считаем:", "value": "перезайди на карту", "extra": "", "hot": True})
     elif kind == "farm":
         out.append({"kind": "stat", "key": "ban", "icon": "time-bomb", "label": "Карта для накрутки:", "value": "не считаем", "extra": "", "hot": True})
     return out

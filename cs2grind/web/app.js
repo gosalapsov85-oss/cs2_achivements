@@ -1,5 +1,6 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
+import { funEvent, funView } from "./fun.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
 import { upgradeView } from "./upgrade.js";
@@ -146,6 +147,12 @@ let banTimer = null;
 function drawBan() {
   clearTimeout(banTimer);
   const ban = app.state.ban, left = ban ? Math.round(ban.until - Date.now() / 1000) : 0, box = $("ban");
+  if (left <= 0 && app.state.worn) { // выработанная карта: времени нет, нужен перезаход
+    box.hidden = false; box.dataset.until = "";
+    fill(box, icon("time-bomb"), el("div", {}, el("strong", {}, "Дальше не считаем"), el("span", {}, app.state.worn)),
+      el("button", { type: "button", onclick: () => api("/api/unban", "POST").catch(fail) }, "Считать дальше"));
+    return;
+  }
   box.hidden = left <= 0;
   if (left <= 0) return;
   if (!box.firstChild || box.dataset.until !== String(ban.until)) {
@@ -159,7 +166,7 @@ function drawBan() {
 
 // ---------- переходы и обновления ----------
 const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), mines: minesView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
+  missions: (root) => missionsView(root, app.state), mines: minesView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
@@ -204,6 +211,14 @@ source.onmessage = async (message) => {
   if (event.type === "achievement" && !inGame) toast(event.title, { text: event.description, color: `var(--${event.style})`, art: event.icon,
     label: `${STYLE[event.style]}${event.reward ? `, +${num(event.reward)}` : ""}` });
   if (event.type === "mission" && !inGame && event.state !== "failed") toast(event.title, { art: "on-target", label: event.state === "new" ? `Новое задание, ${event.scope_label}` : "Задание выполнено", text: `+${num(event.reward)}` });
+  if (event.type === "notice" && !inGame) toast(event.title, { label: event.label, art: event.icon });
+  if (event.type === "quick") { // исход покажет экран в игре; в браузере скажем о нём, когда докрутится
+    const { won, win, stake, seconds } = event.spin;
+    if (!inGame) setTimeout(() => toast(won ? `+${num(win)}` : `−${num(stake)}`, { label: won ? "Апгрейд удался" : "Апгрейд: мимо", art: "two-coins", color: won ? "var(--good)" : "var(--bad)" }), seconds * 1000);
+    return;
+  }
+  if (event.type.startsWith("fun")) { funEvent(event); return; }
+  if (event.type === "config") { funEvent(event); }
   if (event.type === "config") { await reloadSettings(); await reloadLook(); }
   else refresh();
 };

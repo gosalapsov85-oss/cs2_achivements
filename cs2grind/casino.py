@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import secrets
+import time
 
 from .config import Config
 from .money import floor_money, money, parse
@@ -82,6 +83,7 @@ def pick(prizes: list[dict]) -> int:
 class Casino:
     def __init__(self, config: Config, store: Store):
         self._config, self._store = config, store
+        self._quick_until = 0.0
 
     @property
     def _min_stake(self) -> float:
@@ -168,6 +170,25 @@ class Casino:
             self._store.add_drop("Апгрейд", prize, stake, target if won else 0)
             return {"won": won, "roll": roll, "chance": chance, "win": target if won else 0,
                     "balance": self._store.stat("balance")}
+
+    def quick_upgrade(self) -> dict:
+        """Апгрейд по клавише: ставка и множитель взяты из настроек, показывает его экран поверх игры."""
+        cfg = self._config.section("quick")
+        with self._store.lock:
+            if time.time() < self._quick_until:
+                raise CasinoError("Апгрейд ещё крутится")
+            balance = self._store.stat("balance")
+            if cfg["stake_mode"] == "all":
+                stake = balance
+            elif cfg["stake_mode"] == "percent":
+                stake = max(self._min_stake, floor_money(balance * cfg["percent"] / 100))
+            else:
+                stake = cfg["stake"]
+            result = self.upgrade(stake, money(math.ceil(stake * cfg["factor"] * 10 - 1e-6) / 10))
+            self._quick_until = time.time() + cfg["seconds"] + 1
+            self._store.veil(result["win"], cfg["seconds"])
+        return {**result, "id": secrets.token_hex(6), "stake": stake, "target": money(stake * cfg["factor"]),
+                "seconds": cfg["seconds"], "started": time.time()}
 
     def upgrade_chance(self, stake: float, target: float) -> float:
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)

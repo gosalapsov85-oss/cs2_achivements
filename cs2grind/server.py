@@ -8,6 +8,7 @@ import mimetypes
 import queue
 import socket
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ from .casino import Casino, CasinoError
 from .config import Config
 from .debug import SCENARIOS, STYLES, preview
 from .engine import Engine
+from .fun import Fun, FunError
 from .logparser import parse_line
 from .events import WEAPONS
 from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check, full, preset
@@ -48,6 +50,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
                previewer: Previewer | None = None, data_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     casino = Casino(config, store)
+    fun = Fun(config, store, engine.bus.publish)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
 
     @app.before_request
@@ -85,6 +88,11 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.get("/")
     def index():
         return send_from_directory(WEB, "index.html")
+
+    @app.get("/stage")
+    def stage():
+        """Экран для игры и OBS: апгрейд по клавише, колесо и аукцион на прозрачном фоне."""
+        return send_from_directory(WEB, "stage.html")
 
     @app.get("/static/<path:name>")
     def static_files(name: str):
@@ -134,7 +142,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         if path == "log.path":
             keys, value = ["log", "path"], str(value or "").strip().strip('"')
         else:
-            keys, value = validate(path, value)
+            keys, value = validate(path, value, config.section("hotkeys"))
         config.set(keys, value)
         engine.submit("publish", {"type": "config"})
         return jsonify(settings_view())
@@ -142,6 +150,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(SettingError)
     @app.errorhandler(CasinoError)
     @app.errorhandler(LookError)
+    @app.errorhandler(FunError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
@@ -263,6 +272,71 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     def casino_upgrade():
         data = body()
         return jsonify(casino.upgrade(data.get("stake"), data.get("target"), data.get("item")))
+
+    quick: dict = {"last": None}
+
+    def quick_upgrade() -> dict:
+        spin = quick["last"] = casino.quick_upgrade()
+        engine.bus.publish({"type": "quick", "spin": spin, "now": time.time()})
+
+        def done():
+            if spin["won"]:
+                engine.bus.publish({"type": "credit", "amount": spin["win"], "reason": "Апгрейд удался",
+                                    "balance": spin["balance"]})
+            engine.bus.publish({"type": "state"})
+        timer = threading.Timer(spin["seconds"] + 0.1, done)
+        timer.daemon = True
+        timer.start()
+        return spin
+
+    def quick_key() -> None:
+        try:
+            quick_upgrade()
+        except NotEnoughCredits:
+            engine.bus.publish({"type": "notice", "title": "Не хватает кредитов", "label": "Апгрейд", "icon": "two-coins"})
+        except CasinoError as error:
+            engine.bus.publish({"type": "notice", "title": str(error), "label": "Апгрейд", "icon": "two-coins"})
+
+    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin}  # для горячих клавиш
+
+    @app.post("/api/casino/quick")
+    def casino_quick():
+        quick_upgrade()
+        return jsonify(ok=True)  # исход виден только на экране
+
+    # ---------- аукцион и колесо ----------
+    @app.get("/api/stage")
+    def stage_state():
+        return jsonify(fun=fun.view(), quick=quick["last"], now=time.time())
+
+    @app.get("/api/fun")
+    def fun_view():
+        return jsonify(fun.view())
+
+    @app.post("/api/fun/lots")
+    def fun_add():
+        data = body()
+        return jsonify(fun.add(data.get("lots"), bool(data.get("replace"))))
+
+    @app.patch("/api/fun/lots/<int:lot_id>")
+    def fun_edit(lot_id: int):
+        return jsonify(fun.edit(lot_id, body()))
+
+    @app.delete("/api/fun/lots/<int:lot_id>")
+    def fun_remove(lot_id: int):
+        return jsonify(fun.remove(lot_id))
+
+    @app.post("/api/fun/timer")
+    def fun_timer():
+        data = body()
+        return jsonify(fun.timer(str(data.get("action")), data.get("seconds", 0)))
+
+    @app.post("/api/fun/<action>")
+    def fun_action(action: str):
+        actions = {"spin": fun.spin, "halt": fun.halt, "restore": fun.restore, "clear": fun.clear}
+        if action not in actions:
+            abort(404)
+        return jsonify(actions[action]())
 
     @app.get("/api/mines")
     def mines():

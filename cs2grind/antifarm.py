@@ -1,16 +1,11 @@
-"""Защита от накрутки: карты для фарма и слишком подозрительные серии убийств.
+"""Защита от накрутки: карты для фарма, слишком быстрые убийства и слишком долгая сидка на одной карте.
 
-Приложение видит только официальный GSI, поэтому судит по числу и ритму убийств.
+Приложение видит только официальный GSI, поэтому судит по числу убийств и времени.
 Проверяются лишь события игры: кнопки debug сюда не попадают.
 """
 from __future__ import annotations
 
 from collections import deque
-
-HALF_MINUTE = 30.0
-MACRO_KILLS = 12        # столько убийств подряд с одинаковым шагом живой игрок не делает
-MACRO_SPREAD = 0.25     # секунды; GSI и сам неровный, меньше ставить нельзя
-MACRO_MIN_STEP = 0.8
 
 
 def is_farm_map(name: str, words: list[str]) -> bool:
@@ -19,25 +14,30 @@ def is_farm_map(name: str, words: list[str]) -> bool:
 
 
 class KillWatch:
+    """Считает убийства на текущей карте. Новый заход на карту начинает счёт заново."""
+
     def __init__(self) -> None:
-        self._times: deque[float] = deque(maxlen=200)
+        self.new_map()
 
-    def clear(self) -> None:
-        self._times.clear()
+    def new_map(self) -> None:
+        self._recent: deque[float] = deque(maxlen=100)
+        self._first: float | None = None
+        self._kills = 0
+        self.worn = False  # карта выработана: до перезахода не считаем
 
-    def check(self, now: float, cfg: dict, round_kills: int, enemies: int) -> str | None:
-        """Возвращает причину, если очередное убийство похоже на накрутку."""
-        times = self._times
-        times.append(now)
-        if sum(now - t <= 1.0 for t in times) >= cfg["kills_per_second"]:
-            return "Слишком много убийств за секунду"
-        if sum(now - t <= HALF_MINUTE for t in times) >= cfg["kills_per_half_minute"]:
-            return "Слишком много убийств за полминуты"
-        if enemies and round_kills > enemies:
-            return "За раунд убито больше врагов, чем есть в команде"
-        if len(times) >= MACRO_KILLS:
-            last = list(times)[-MACRO_KILLS:]
-            steps = [b - a for a, b in zip(last, last[1:])]
-            if min(steps) >= MACRO_MIN_STEP and max(steps) - min(steps) < MACRO_SPREAD:
-                return "Убийства идут через одинаковые промежутки, как у макроса"
-        return None
+    def calm(self) -> None:
+        """Пауза закончилась или снята: старая очередь убийств не должна включить её снова."""
+        self._recent.clear()
+
+    def too_fast(self, now: float, cfg: dict) -> bool:
+        self._recent.append(now)
+        return sum(now - t <= 1.0 for t in self._recent) >= cfg["kills_per_second"]
+
+    def wear(self, now: float, cfg: dict) -> bool:
+        """True ровно один раз: когда на карте набралось и убийств, и времени."""
+        self._first = now if self._first is None else self._first
+        self._kills += 1
+        if self.worn or self._kills < cfg["map_kills"] or now - self._first < cfg["map_minutes"] * 60:
+            return False
+        self.worn = True
+        return True

@@ -83,34 +83,54 @@ def test_deathmatch_kd_is_separate(rules):
 
 
 # ---------- накрутка ----------
-def test_normal_play_is_not_suspicious():
-    watch, now = KillWatch(), 0.0
-    for step in (0.2, 0.3, 0.4, 0.2, 9, 14, 6, 3, 21, 8, 2, 5, 11, 7, 4, 16, 2.4, 3.1, 9, 12):  # эйс и бодрый DM
-        now += step
-        assert watch.check(now, CFG, 0, 0) is None
+def test_training_with_bots_is_fine():
+    watch = KillWatch()
+    for i in range(3999):  # 6 убийств в секунду, больше десяти минут
+        assert not watch.too_fast(i / 6, CFG) and not watch.wear(i / 6, CFG)
 
 
-def test_suspicious_patterns():
-    burst, fast, macro = KillWatch(), KillWatch(), KillWatch()
-    assert any(burst.check(i * 0.05, CFG, 0, 0) for i in range(6))
-    assert any(fast.check(i * 1.2 + (i % 3) * 0.3, CFG, 0, 0) for i in range(25))
-    assert any(macro.check(i * 5, CFG, 0, 0) for i in range(12))
-    assert KillWatch().check(0, CFG, 6, 5) and not KillWatch().check(0, CFG, 5, 5)
+def test_eight_kills_a_second_are_too_many():
+    seven, eight = KillWatch(), KillWatch()
+    assert not any(seven.too_fast(i * 0.1, CFG) for i in range(7))
+    assert [eight.too_fast(i * 0.1, CFG) for i in range(8)][-1]
+
+
+def test_long_farming_needs_a_new_visit(rules):
+    rules._config.set(["antifarm", "map_kills"], 20)
+    rules.handle(MatchMode("workshop"))
+    for i in range(25):  # убийств уже хватает, времени ещё нет
+        rules.handle(Kill("ak47"), now=i)
+    assert rules.snapshot()["sides"]["workshop"]["kills"] == 25 and not rules.snapshot()["worn"]
+    for i in range(5):
+        rules.handle(Kill("ak47"), now=601 + i)
+    snap = rules.snapshot()
+    assert snap["sides"]["workshop"]["kills"] == 26 and snap["worn"] and not snap["ban"]
+    assert [e["type"] for e in rules.out].count("ban") == 1
+    rules.handle(MatchMode()), rules.handle(MatchMode("workshop"))  # вышли и зашли
+    rules.handle(Kill("ak47"), now=700)
+    assert rules.snapshot()["sides"]["workshop"]["kills"] == 27 and not rules.snapshot()["worn"]
 
 
 def test_ban_stops_everything_and_can_be_lifted(rules):
     rules.handle(MatchMode("deathmatch"))
-    for i in range(9):
+    for i in range(12):
         rules.handle(Kill("ak47"), now=100 + i * 0.05)
     snap = rules.snapshot()
-    assert snap["balance"] == 5 and snap["sides"]["deathmatch"]["kills"] == 5
+    assert snap["balance"] == 7 and snap["sides"]["deathmatch"]["kills"] == 7
     assert 295 < snap["ban"]["until"] - time.time() <= 300
     assert [e["type"] for e in rules.out].count("ban") == 1
     again = Rules(Config(), rules.store, lambda e: None)  # перезапуск паузу не снимает
     assert again.ban()
     rules.lift_ban()
     rules.handle(Kill("ak47"), now=200)
-    assert rules.snapshot()["balance"] == 6 and rules.snapshot()["ban"] is None
+    assert rules.snapshot()["balance"] == 8 and rules.snapshot()["ban"] is None
+
+
+def test_old_threshold_is_raised_but_own_choice_stays():
+    old = Config(data={"version": 2, "antifarm": {"kills_per_second": 6, "kills_per_half_minute": 20}}).section("antifarm")
+    assert old["kills_per_second"] == 8 and "kills_per_half_minute" not in old
+    assert Config(data={"version": 2, "antifarm": {"kills_per_second": 12}}).section("antifarm")["kills_per_second"] == 12
+    assert Config(data={"version": 3, "antifarm": {"kills_per_second": 6}}).section("antifarm")["kills_per_second"] == 6
 
 
 def test_round_after_ban_is_counted_right(rules):

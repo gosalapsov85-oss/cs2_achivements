@@ -12,6 +12,8 @@ from PyQt6.QtCore import QRect, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
+from .theme import OverlayWindow
+
 log = logging.getLogger(__name__)
 try:  # импорт обязан случиться до создания QApplication
     from PyQt6.QtWebEngineCore import QWebEngineSettings
@@ -70,6 +72,39 @@ class Menu(QWidget):
     def closeEvent(self, event) -> None:  # Alt+F4 прячет меню, а не ломает его
         event.ignore()
         self.leave()
+
+
+class Stage(OverlayWindow):
+    """Прозрачный экран поверх игры: апгрейд по клавише, колесо, аукцион. Клики проходят в игру."""
+
+    wanted = pyqtSignal(str)
+
+    def __init__(self, url: str):
+        super().__init__(click_through=True)
+        self.want = ""
+        self.view = QWebEngineView(self)
+        self.view.page().setBackgroundColor(QColor(Qt.GlobalColor.transparent))
+        self.view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
+        self.view.titleChanged.connect(self._on_title)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
+        self.view.setUrl(QUrl(url))
+
+    def _on_title(self, title: str) -> None:
+        """Страница сама говорит, есть ли ей что показать: stage:quick, stage:fun или stage:."""
+        if title.startswith("stage:") and title[6:] != self.want:
+            self.want = title[6:]
+            self.wanted.emit(self.want)
+
+    def cover(self, area: QRect) -> None:
+        self.setGeometry(area.adjusted(0, 0, 0, -1))  # на пиксель меньше экрана, см. Menu.open
+
+    shutdown = Menu.shutdown
+
+
+def open_stage(url: str) -> Stage | None:
+    return Stage(url) if QWebEngineView else None
 
 
 def open_menu(url: str) -> Menu | None:

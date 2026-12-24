@@ -1,6 +1,7 @@
 """Какие настройки можно менять из меню и какие значения допустимы."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .achievements import GRIND, RARE
@@ -13,17 +14,25 @@ CHOICES = {
     "economy.multikill_mode": ("upgrade", "cumulative"),
     "overlay.position": (*CORNERS, "custom"),
     "overlay.popup_position": CORNERS,
+    "quick.stake_mode": ("fixed", "percent", "all"),
+    "fun.mode": ("classic", "knockout", "race"), "fun.place": ("left", "center", "right"),
+    "fun.panel_place": ("left", "right"), "fun.skin": ("rarity", "theme", "neon"),
 }
 RANGES = {
     "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.popup_scale": (0.6, 2.0), "overlay.margin": (0, 400), "overlay.volume": (0.0, 1.0),
     "overlay.popup_seconds": (2, 15), "missions.drop_chance": (0, 100),
     "casino.upgrade_margin": (0, 90), "casino.mines_margin": (0, 90), "casino.big_win": (2, 1000), "achievements.brink_hp": (1, 100),
     "casino.min_stake": (1, 1_000_000), "antifarm.ban_minutes": (1, 120),
-    "antifarm.kills_per_second": (2, 50), "antifarm.kills_per_half_minute": (5, 200),
+    "antifarm.kills_per_second": (2, 50), "antifarm.map_kills": (10, 1_000_000), "antifarm.map_minutes": (0, 1440),
+    "quick.stake": (1, 1_000_000_000), "quick.percent": (1, 100), "quick.factor": (1.1, 1000.0), "quick.seconds": (2, 20),
+    "fun.spin_from": (1, 300), "fun.spin_to": (1, 300), "fun.pause": (0, 60), "fun.race_goal": (1, 50),
+    "fun.timer_minutes": (1, 1440), "fun.extend_below": (0, 3600), "fun.extend_seconds": (0, 3600),
+    "fun.panel_lots": (1, 15), "fun.size": (30, 100),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "hotkeys")
+HOTKEY = re.compile(r"((ctrl|alt|shift)\+)*(f([1-9]|1\d|2[0-4])|insert|delete|home|end|page_up|page_down|pause|scroll_lock)", re.I)
 # Здесь лежат кредиты, поэтому допустимы десятые доли.
-MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake")
+MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake")
 MAX_REWARD = 1_000_000
 
 
@@ -68,7 +77,7 @@ def _pool(value: Any) -> list[dict]:
     return out
 
 
-def validate(path: str, value: Any) -> tuple[list[str], Any]:
+def validate(path: str, value: Any, hotkeys: dict[str, str] | None = None) -> tuple[list[str], Any]:
     keys = path.split(".")
     if keys[0] not in EDITABLE:
         raise SettingError("Эту настройку нельзя менять из меню")
@@ -92,6 +101,13 @@ def validate(path: str, value: Any) -> tuple[list[str], Any]:
         if any(len(w) < 3 for w in words):  # короткий кусок совпал бы с обычными картами
             raise SettingError("Часть названия карты: не короче 3 букв")
         return keys, list(dict.fromkeys(words))
+    if keys[0] == "hotkeys":
+        key = "".join(str(value or "").split())
+        if key and not HOTKEY.fullmatch(key):  # буквы нельзя: в русской раскладке они другие, да и мешают игре
+            raise SettingError("Подойдут F1–F24, Insert, Delete, Home, End, PageUp, PageDown, Pause, можно с Ctrl, Alt или Shift")
+        if key and any(name != keys[1] and other.lower() == key.lower() for name, other in (hotkeys or {}).items()):
+            raise SettingError("Эта клавиша уже занята")
+        return keys, key
     if path in CHOICES:
         if value not in CHOICES[path]:
             raise SettingError("Недопустимый вариант")

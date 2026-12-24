@@ -18,6 +18,7 @@ from .money import money
 from .storage import Store
 
 NOSCOPE_FALLBACK_KILLS = 3
+WORN = "Очень долго на одной карте. Перезайди на неё, и счёт пойдёт дальше"
 MULTI_LABELS = {2: "Дабл-килл", 3: "Трипл-килл", 4: "Квадро-килл", 5: "Эйс"}
 
 
@@ -72,26 +73,28 @@ class Rules:
         """True: событие не засчитываем. Смена карты и раунда нужна всегда, иначе собьётся счёт."""
         if isinstance(fact, (MatchMode, RoundStart)):
             if isinstance(fact, MatchMode):
-                self._watch.clear()
+                self._watch.new_map()
             return False
-        if self.ban():
+        if self.ban() or self._watch.worn:
             if isinstance(fact, Kill):
                 self._kills += 1
             return True
         cfg = self._config.section("antifarm")
         if now is None or not cfg["enabled"] or not isinstance(fact, Kill) or self.mode.kind in ("", "farm"):
             return False
-        reason = self._watch.check(now, cfg, self._kills + 1, self.mode.enemies)
-        if reason:
-            self.start_ban(reason)
+        if self._watch.too_fast(now, cfg):
+            self.start_ban("Слишком много убийств за секунду")
             self._kills += 1
-        return bool(reason)
+            return True
+        if self._watch.wear(now, cfg):  # это убийство ещё считается, следующие уже нет
+            self._outbox.append({"type": "ban", "minutes": 0, "reason": WORN})
+        return False
 
     def start_ban(self, reason: str) -> None:
         minutes = self._config.section("antifarm")["ban_minutes"]
         # Время обычное, а не monotonic: перезапуск программы паузу не снимает.
         self.store.save_game("ban", {"until": time.time() + minutes * 60, "reason": reason})
-        self._watch.clear()
+        self._watch.calm()
         self._outbox.append({"type": "ban", "minutes": minutes, "reason": reason})
 
     def ban(self) -> dict | None:
@@ -101,7 +104,7 @@ class Rules:
     def lift_ban(self) -> None:
         with self.store.transaction():
             self.store.save_game("ban", None)
-        self._watch.clear()
+        self._watch.new_map()
 
     def new_session(self) -> None:
         self.session.clear()
@@ -325,6 +328,7 @@ class Rules:
             session, mission = dict(self.session), self.mission
             sides, ban = {k: dict(v) for k, v in self.sides.items()}, self.ban()
             stats["credits"] = self.store.earned()
+            stats["balance"], worn = self.store.shown_balance(), self._watch.worn
         cfg = self._config.section("achievements")
         grind = []
         for item in GRIND:
@@ -350,7 +354,7 @@ class Rules:
         nearest = max(open_items, key=lambda g: (g["progress"], g["value"] - g["target"]), default=None)
         return {
             "balance": stats.pop("balance", 0), "stats": stats, "session": session,
-            "sides": sides, "ban": ban,
+            "sides": sides, "ban": ban, "worn": WORN if worn else None,
             "grind": grind, "rare": rare, "nearest": nearest,
             "mission": mission.view() if mission else None,
         }
