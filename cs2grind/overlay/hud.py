@@ -1,19 +1,14 @@
-"""Мини-панель: баланс с начислениями, K/D, стрик, ближайшее достижение, задание."""
+"""Окно мини-панели: анимации, перетаскивание, место на экране."""
 from __future__ import annotations
 
 import time
 
-from PyQt6.QtCore import QPoint, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtCore import QPoint, QTimer, pyqtSignal
+from PyQt6.QtGui import QPainter
 
-from .theme import (
-    ACCENTS, BAD, BG, GOOD, INK, MUTED, TEXT, TRACK, OverlayWindow, font, icon, number, slanted, text,
-)
+from .paint_hud import HudPainter
+from .theme import OverlayWindow
 
-WIDTH = 300
-BALANCE, STATS, PROGRESS, MISSION = 46, 34, 46, 56  # высота строк
-GAP = 3
-FLOAT_SECONDS = 1.6
 FLOAT_GAP = 0.7  # начисления идут друг за другом и не накладываются
 
 
@@ -23,8 +18,8 @@ class Hud(OverlayWindow):
     def __init__(self, click_through: bool):
         super().__init__(click_through)
         self._cfg: dict = {}
-        self._scale = 1.0
-        self._accent = QColor(ACCENTS["amber"])
+        self._look: dict = {}
+        self._painter: HudPainter | None = None
         self._state: dict = {}
         self._shown_balance: float | None = None
         self._floats: list[tuple[float, int, str]] = []
@@ -33,47 +28,41 @@ class Hud(OverlayWindow):
         self.movable = not click_through
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._animate)
+        self._clock = QTimer(self, interval=20000)  # блок «Часы»
+        self._clock.timeout.connect(self._refresh)
 
-    def apply(self, cfg: dict) -> None:
-        self._cfg, self._scale = cfg, cfg["scale"]
-        self._accent = QColor(ACCENTS.get(cfg["accent"], ACCENTS["amber"]))
+    def apply(self, cfg: dict, look: dict) -> None:
+        self._cfg, self._look = cfg, look
         self.setWindowOpacity(cfg["opacity"])
-        self._fit()
-        self.update()
+        if "clock" in look["blocks"]:
+            self._clock.start()
+        else:
+            self._clock.stop()
+        self._refresh()
 
     def set_state(self, state: dict) -> None:
         self._state = state
-        if self._shown_balance is None or state["balance"] < self._shown_balance:
+        if self._shown_balance is None or state["balance"] < self._shown_balance or not self._look.get("count_up", True):
             self._shown_balance = state["balance"]
-        self._fit()
+        self._refresh()
         self._timer.start()
+
+    def _refresh(self) -> None:
+        """Размер окна зависит от блоков, текста и того, есть ли сейчас задание."""
+        if not self._look:
+            return
+        self._painter = HudPainter(self._look, self._state)
+        scale, size = self._cfg["scale"], self._painter.size
+        self.setFixedSize(max(1, round(size.width() * scale)), max(1, round(size.height() * scale)))
+        if self._drag_from is None:
+            if self._cfg["position"] == "custom":
+                self.move(self._cfg["x"], self._cfg["y"])
+            else:
+                self.place(self._cfg["position"], self._cfg["margin"])
         self.update()
 
-    def _rows(self) -> list[tuple[str, int]]:
-        show = self._cfg.get("show", {})
-        rows = []
-        if show.get("balance"):
-            rows.append(("balance", BALANCE))
-        if show.get("kd") or show.get("streak"):
-            rows.append(("stats", STATS))
-        if show.get("mission") and self._state.get("mission"):
-            rows.append(("mission", MISSION))
-        if show.get("progress") and self._state.get("nearest"):
-            rows.append(("progress", PROGRESS))
-        return rows
-
-    def _fit(self) -> None:
-        """Высота окна зависит от того, что включено и есть ли сейчас задание."""
-        if not self._cfg:
-            return
-        height = max(GAP, sum(h + GAP for _, h in self._rows()))
-        self.setFixedSize(round(WIDTH * self._scale), round(height * self._scale))
-        if self._drag_from is not None:
-            return
-        if self._cfg["position"] == "custom":
-            self.move(self._cfg["x"], self._cfg["y"])
-        else:
-            self.place(self._cfg["position"])
+    def _hidden_now(self) -> bool:
+        return self._look.get("only_match", False) and not self.movable and not self._state.get("status", {}).get("in_match")
 
     def add_credit(self, amount: int, reason: str) -> None:
         if not amount:
@@ -92,8 +81,8 @@ class Hud(OverlayWindow):
         self._timer.start()
 
     def _animate(self) -> None:
-        now = time.monotonic()
-        self._floats = [f for f in self._floats if now - f[0] < FLOAT_SECONDS]
+        now, seconds = time.monotonic(), self._look.get("credit_seconds", 1.6)
+        self._floats = [f for f in self._floats if now - f[0] < seconds]
         target = self._state.get("balance", 0)
         if self._shown_balance is not None:
             gap = target - self._shown_balance
@@ -104,8 +93,7 @@ class Hud(OverlayWindow):
 
     # ---------- перетаскивание (когда click-through выключен) ----------
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_from = event.globalPosition().toPoint() - self.pos()
+        self._drag_from = event.globalPosition().toPoint() - self.pos()
 
     def mouseMoveEvent(self, event) -> None:
         if self._drag_from is not None:
@@ -116,92 +104,14 @@ class Hud(OverlayWindow):
             self._drag_from = None
             self.dragged.emit(self.pos())
 
-    # ---------- отрисовка ----------
     def paintEvent(self, _event) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.scale(self._scale, self._scale)
-        y = 0.0
-        for name, height in self._rows():
-            getattr(self, f"_paint_{name}")(p, QRectF(0, y, WIDTH, height))
-            y += height + GAP
-        if self.movable:  # видно, что панель можно взять мышью
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(self._accent, 2, Qt.PenStyle.DashLine))
-            p.drawRect(QRectF(1, 1, WIDTH - 2, max(2.0, y - GAP - 2)))
-
-    @staticmethod
-    def _back(p: QPainter, row: QRectF, color: QColor = BG, cut: float = 10) -> None:
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color)
-        p.drawPolygon(slanted(row, cut))
-
-    def _paint_balance(self, p: QPainter, row: QRectF) -> None:
-        value = number(round(self._shown_balance or 0))
-        p.setFont(font(36, display=True))
-        plate = QRectF(row.left(), row.top(), 62 + p.fontMetrics().horizontalAdvance(value), row.height())
-        self._paint_float(p, row, plate.right())
-        self._back(p, plate, self._accent, 14)
-        icon(p, QRectF(12, row.top() + 11, 25, 25), "two-coins", INK)
-        text(p, QRectF(44, row.top(), 240, row.height()), value, 36, INK, display=True)
-
-    def _paint_float(self, p: QPainter, row: QRectF, left: float) -> None:
-        """Начисление выезжает из-под плашки с балансом."""
-        now = time.monotonic()
-        current = [f for f in self._floats if f[0] <= now]
-        if not current:
+        if not self._painter or self._hidden_now():
             return
-        start, amount, reason = current[-1]
-        age = (now - start) / FLOAT_SECONDS
-        shown = min(1.0, age * 9) * min(1.0, (1 - age) * 7)
-        shown = 1 - (1 - max(0.0, shown)) ** 2
-        room = WIDTH - left + 14
-        p.save()
-        p.setClipRect(QRectF(left - 14, row.top(), room, row.height()))
-        p.translate(-(1 - shown) * room, 0)
-        self._back(p, QRectF(left - 14, row.top(), room, row.height()))
-        inner = QRectF(left + 6, row.top() + 3, WIDTH - left - 18, 24)
-        text(p, inner, f"{'+' if amount > 0 else '−'}{number(abs(amount))}", 25, GOOD if amount > 0 else BAD, display=True)
-        text(p, QRectF(inner.left(), row.top() + 25, inner.width(), 17), reason, 12.5, TEXT)
-        p.restore()
-
-    def _paint_stats(self, p: QPainter, row: QRectF) -> None:
-        self._back(p, row)
-        show, session = self._cfg["show"], self._state.get("session", {})
-        x = 14.0
-        if show["kd"]:
-            kills, deaths = session.get("kills", 0), session.get("deaths", 0)
-            x += text(p, QRectF(x, row.top(), 40, row.height()), "K/D", 14, MUTED) + 8
-            x += text(p, QRectF(x, row.top(), 90, row.height()), f"{kills} / {deaths}", 21, TEXT, display=True) + 9
-            x += text(p, QRectF(x, row.top(), 60, row.height()), f"{kills / max(deaths, 1):.2f}", 14, MUTED) + 22
-        if show["streak"]:
-            x += text(p, QRectF(x, row.top(), 60, row.height()), "Стрик", 14, MUTED) + 8
-            streak = session.get("streak", 0)
-            text(p, QRectF(x, row.top(), 50, row.height()), str(streak), 21,
-                 self._accent if streak >= 5 else TEXT, display=True)
-
-    def _paint_progress(self, p: QPainter, row: QRectF) -> None:
-        nearest = self._state["nearest"]
-        self._back(p, row)
-        icon(p, QRectF(12, row.top() + 9, 28, 28), nearest["icon"], MUTED)
-        self._paint_task(p, row, nearest["title"], f"{number(nearest['value'])} / {number(nearest['target'])}",
-                         nearest["progress"], TEXT)
-
-    def _paint_mission(self, p: QPainter, row: QRectF) -> None:
-        mission = self._state["mission"]
-        self._back(p, row)
-        icon(p, QRectF(11, row.top() + 13, 30, 30), "on-target", self._accent)
-        text(p, QRectF(50, row.top() + 5, WIDTH - 68, 16),
-             f"Задание {mission['scope_label']}, +{number(mission['reward'])}", 12.5, self._accent, True)
-        self._paint_task(p, row.adjusted(0, 13, 0, 0), mission["title"], f"{mission['progress']} / {mission['target']}",
-                         mission["progress"] / max(1, mission["target"]), TEXT)
-
-    def _paint_task(self, p: QPainter, row: QRectF, title: str, count: str, progress: float, color: QColor) -> None:
-        line = QRectF(50, row.top() + 7, WIDTH - 68, 19)
-        used = text(p, line, count, 14, MUTED, align=Qt.AlignmentFlag.AlignRight)
-        text(p, line.adjusted(0, 0, -used - 10, 0), title, 19, color, display=True)
-        bar = QRectF(50, row.top() + 30, WIDTH - 72, 6)
-        self._back(p, bar, TRACK, 3)
-        if progress > 0:
-            bar.setWidth(max(7, bar.width() * min(1, progress)))
-            self._back(p, bar, self._accent, 3)
+        p = QPainter(self)
+        p.scale(self._cfg["scale"], self._cfg["scale"])
+        now, credit = time.monotonic(), None
+        if started := [f for f in self._floats if f[0] <= now]:
+            start, amount, reason = started[-1]
+            credit = (amount, reason, min(1.0, (now - start) / self._look["credit_seconds"]))
+        self._painter.paint(p, self._shown_balance or 0, credit, self.movable)
+        p.end()  # HudPainter хранит ссылку на p, сам он к концу кадра не закроется

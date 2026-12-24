@@ -1,5 +1,8 @@
 import { api, confirmButton, el, fail, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
-import { casesView, casino, initCasino, upgradeView } from "./casino.js";
+import { casesView, casino, initCasino } from "./casino.js";
+import { lookView, reloadLook } from "./look.js";
+import { minesView } from "./mines.js";
+import { upgradeView } from "./upgrade.js";
 import { missionsView, reloadSettings, settings, settingsView } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -133,7 +136,7 @@ async function debugView(root) {
 
 // ---------- переходы и обновления ----------
 const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), settings: (root, sub) => settingsView(root, sub, app.state) };
+  missions: (root) => missionsView(root, app.state), mines: minesView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
@@ -177,7 +180,7 @@ source.onmessage = async (message) => {
   if (event.type === "achievement" && !inGame) toast(event.title, { text: event.description, color: `var(--${event.style})`, art: event.icon,
     label: `${STYLE[event.style]}${event.reward ? `, +${num(event.reward)}` : ""}` });
   if (event.type === "mission" && !inGame && event.state !== "failed") toast(event.title, { art: "on-target", label: event.state === "new" ? `Новое задание, ${event.scope_label}` : "Задание выполнено", text: `+${num(event.reward)}` });
-  if (event.type === "config") await reloadSettings();
+  if (event.type === "config") { await reloadSettings(); await reloadLook(); }
   else refresh();
 };
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 15000);

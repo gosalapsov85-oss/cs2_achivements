@@ -6,7 +6,6 @@ export function applySettings(next) {
   settings = next;
   audio.on = next.overlay.sound;
   audio.volume = next.overlay.volume;
-  document.documentElement.dataset.accent = next.overlay.accent;
 }
 applySettings(settings);
 export const reloadSettings = async () => applySettings(await api("/api/settings"));
@@ -17,36 +16,36 @@ async function save(path, value) {
 }
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
-function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
+export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
 }
-function toggle(label, path) {
+export function toggle(label, path) {
   const input = el("input", { type: "checkbox", className: "switch", checked: at(path) });
   input.onchange = () => save(path, input.checked);
   return el("label", { className: "line" }, el("span", {}, label), input);
 }
-function range(label, path, min, max) {
+export function range(label, path, min, max) {
   const out = el("output", {}, `${Math.round(at(path) * 100)}%`);
   const input = el("input", { type: "range", min, max, value: Math.round(at(path) * 100) });
   input.oninput = () => { out.textContent = `${input.value}%`; };
   input.onchange = () => save(path, input.valueAsNumber / 100);
   return el("label", { className: "line" }, el("span", {}, label), input, out);
 }
-function choice(label, path, options) {
+export function choice(label, path, options) {
   const input = el("select", {}, Object.entries(options).map(([value, text]) => el("option", { value, selected: at(path) === value }, text)));
   input.onchange = () => save(path, input.value);
   return el("label", { className: "line" }, el("span", {}, label), input);
 }
 const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
-const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
+export const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
   "bottom-left": "Слева снизу", "bottom-center": "Снизу по центру", "bottom-right": "Справа снизу" };
 
 export function settingsView(root, sub, state) {
-  const pages = { overlay: "Мини-панель", economy: "Награды", weapons: "Оружие", achievements: "Достижения", other: "Прочее" };
-  const page = pages[sub] ? sub : "overlay";
-  const body = { overlay: overlayPage, economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), other: otherPage }[page]();
+  const pages = { economy: "Награды", weapons: "Оружие", achievements: "Достижения", other: "Прочее" };
+  const page = pages[sub] ? sub : "economy";
+  const body = { economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), other: otherPage }[page]();
   root.replaceChildren(el("h1", {}, "Настройки"),
     el("nav", { className: "subnav", "aria-label": "Разделы настроек" }, Object.entries(pages).map(([key, title]) => {
       const link = el("a", { href: `#settings/${key}` }, title);
@@ -55,18 +54,6 @@ export function settingsView(root, sub, state) {
     })), body);
 }
 
-function overlayPage() {
-  return el("div", { className: "columns" },
-    group("Что показывать", toggle("Баланс", "overlay.show.balance"), toggle("K/D за сессию", "overlay.show.kd"),
-      toggle("Стрик", "overlay.show.streak"), toggle("Ближайшее достижение", "overlay.show.progress"), toggle("Текущее задание", "overlay.show.mission")),
-    group("Вид", choice("Место", "overlay.position", { ...PLACES, custom: "Своё (перетащить мышью)" }),
-      choice("Цвет", "overlay.accent", { amber: "Янтарь", ice: "Лёд", lime: "Лайм", rose: "Роза", white: "Белый" }),
-      range("Размер", "overlay.scale", 60, 200), range("Непрозрачность", "overlay.opacity", 20, 100),
-      toggle("Пропускать клики в игру (F7)", "overlay.click_through")),
-    group("Звук и карточки", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100),
-      toggle("Карточки достижений", "overlay.popups"), choice("Где карточки", "overlay.popup_position", PLACES),
-      number("Сколько секунд висят", "overlay.popup_seconds", { min: 2, max: 15 })));
-}
 function economyPage() {
   return el("div", { className: "columns" },
     group("Убийства", number("Убийство", "economy.kill"), number("Хедшот, сверху", "economy.headshot"),
@@ -118,13 +105,30 @@ function otherPage() {
   const path = el("input", { value: settings.log.path, placeholder: "Определяется автоматически" });
   path.onchange = () => save("log.path", path.value);
   return el("div", { className: "columns" },
-    group("Кейсы", number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
+    group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
+    group("Азартное", number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
+      number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
       number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
     group("Файл console.log", path),
+    c4Art(),
     group("Сброс", el("p", { className: "muted" }, "Удалит баланс, достижения, статистику и историю. Товары, кейсы и настройки останутся."),
       confirmButton("Сбросить прогресс", "Точно? Это не отменить", async () => {
         try { await api("/api/reset", "POST", { confirm: "RESET" }); toast("Прогресс сброшен"); } catch (error) { fail(error); }
       }, "danger")));
+}
+
+// Картинка хранится только на этом компьютере, в папке data.
+export function c4Art() {
+  const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", "aria-label": "Картинка C4" });
+  file.onchange = async () => {
+    if (!file.files[0]) return;
+    const response = await fetch("/api/art/c4", { method: "PUT", body: file.files[0] });
+    if (response.ok) toast("Картинка C4 поставлена"); else fail(new Error((await response.json().catch(() => ({}))).error || "Не получилось сохранить картинку"));
+  };
+  return group("Картинка C4", el("p", { className: "muted" }, "Экран и кнопки ложатся на места с твоей картинки 345 на 444. Файл остаётся на этом компьютере."), file,
+    el("div", { className: "controls left" }, confirmButton("Вернуть нарисованную", "Точно вернуть?", async () => {
+      try { await api("/api/art/c4", "DELETE"); toast("Вернули нарисованную C4"); } catch (error) { fail(error); }
+    }, "quiet")));
 }
 
 // ---------- задания ----------

@@ -1,3 +1,4 @@
+"""Шрифты, иконки, формы и прозрачное окно."""
 from __future__ import annotations
 
 import json
@@ -5,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from PyQt6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPolygonF
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPolygonF
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QWidget
 
@@ -18,47 +19,45 @@ STYLES = {
     "common": ("#b0c3d9", "Обычное"), "rare": ("#5b7bff", "Редкое"), "epic": ("#b05cff", "Эпическое"),
     "legendary": ("#ffb224", "Легендарное"), "mythic": ("#f4484f", "Мифическое"),
 }
-ACCENTS = {"amber": "#ffb224", "ice": "#6fd0ff", "lime": "#b6ea4a", "rose": "#ff7f9f", "white": "#f2f1ec"}
-BG = QColor(16, 20, 27, 238)
-TRACK = QColor("#364257")
-INK = QColor("#14110a")
-TEXT = QColor("#f2f1ec")
-MUTED = QColor("#aeb9c9")
-GOOD = QColor("#58d68d")
-BAD = QColor("#ff6b63")
-MARGIN = 24
 
-_families = {"body": "Segoe UI", "display": "Segoe UI"}
+# ключ: (файлы, множитель размера, жирность). Множитель выравнивает высоту букв разных шрифтов.
+_FONTS = {
+    "narrow": (("SofiaSansExtraCondensed_700Bold.ttf", "SofiaSansExtraCondensed_900Black.ttf"), 1.0, QFont.Weight.Black),
+    "sofia": (("SofiaSans_400Regular.ttf", "SofiaSans_700Bold.ttf"), 0.82, QFont.Weight.Bold),
+    "tektur": (("Tektur_700Bold.ttf",), 0.76, QFont.Weight.Bold),
+    "pixel": (("Handjet_700Bold.ttf",), 1.0, QFont.Weight.Bold),
+    "mono": (("JetBrainsMono_700Bold.ttf",), 0.72, QFont.Weight.Bold),
+    "russo": (("RussoOne_400Regular.ttf",), 0.76, QFont.Weight.Normal),
+    "wide": (("Unbounded_700Bold.ttf",), 0.62, QFont.Weight.Bold),
+    "system": ((), 0.76, QFont.Weight.Bold),
+}
+_families: dict[str, str] = {}
 
 
 def load_fonts() -> None:
     """Вызывается после создания QApplication."""
-    for key, names in {
-        "body": ("SofiaSans_400Regular.ttf", "SofiaSans_700Bold.ttf"),
-        "display": ("SofiaSansExtraCondensed_700Bold.ttf", "SofiaSansExtraCondensed_900Black.ttf"),
-    }.items():
-        for name in names:
-            found = QFontDatabase.applicationFontFamilies(
-                QFontDatabase.addApplicationFont(str(WEB / "fonts" / name)))
+    if _families:
+        return
+    for key, (files, _, _) in _FONTS.items():
+        _families[key] = "Segoe UI"
+        for name in files:
+            found = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(str(WEB / "fonts" / name)))
             if found:
                 _families[key] = found[0]
 
 
-def font(size: float, bold: bool = False, display: bool = False) -> QFont:
-    f = QFont(_families["display" if display else "body"])
-    f.setPixelSize(max(1, round(size)))
-    f.setWeight(QFont.Weight.Black if display else QFont.Weight.Bold if bold else QFont.Weight.Normal)
+@lru_cache(maxsize=256)
+def font(key: str, size: float, small: bool = False) -> QFont:
+    """Размер задаётся в единицах узкого шрифта, small — для подписей."""
+    _, factor, weight = _FONTS[key]
+    f = QFont(_families.get(key, "Segoe UI"))
+    f.setPixelSize(max(1, round(size * (factor / 0.82 if small else factor))))
+    f.setWeight(QFont.Weight.Normal if small and key in ("sofia", "system") else weight)
     return f
 
 
-def text(p: QPainter, rect: QRectF, value: str, size: float, color: QColor, bold=False,
-         align=Qt.AlignmentFlag.AlignLeft, display=False) -> float:
-    """Рисует строку и возвращает её ширину."""
-    p.setFont(font(size, bold, display))
-    p.setPen(color)
-    value = p.fontMetrics().elidedText(value, Qt.TextElideMode.ElideRight, int(rect.width()) + 1)
-    p.drawText(rect, int(align | Qt.AlignmentFlag.AlignVCenter), value)
-    return p.fontMetrics().horizontalAdvance(value)
+def advance(key: str, size: float, value: str, small: bool = False) -> float:
+    return QFontMetricsF(font(key, size, small)).horizontalAdvance(value)
 
 
 @lru_cache(maxsize=1)
@@ -77,12 +76,66 @@ def icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
     _renderer(name, color.name()).render(p, rect)
 
 
-def slanted(rect: QRectF, cut: float, left: bool = False) -> QPolygonF:
-    """Прямоугольник со скошенным правым краем (и левым, если нужно)."""
-    return QPolygonF([
-        QPointF(rect.left() + (cut if left else 0), rect.top()), QPointF(rect.right(), rect.top()),
-        QPointF(rect.right() - cut, rect.bottom()), QPointF(rect.left(), rect.bottom()),
-    ])
+def ink_on(color: QColor) -> QColor:
+    """Читаемый цвет текста на заданном фоне."""
+    light = 0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
+    return QColor("#14110a") if light > 125 else QColor("#ffffff")
+
+
+def shape_path(rect: QRectF, shape: str, corner: float, mirror: bool = False) -> QPainterPath:
+    path = QPainterPath()
+    corner = min(corner, rect.height() / 2 if shape != "slanted" else rect.width() / 2, rect.width() / 2)
+    left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
+    if shape == "round":
+        path.addRoundedRect(rect, corner, corner)
+    elif shape == "slanted" and corner:
+        points = [(left + corner, top), (right, top), (right, bottom), (left, bottom)] if mirror else [
+            (left, top), (right, top), (right - corner, bottom), (left, bottom)]
+        path.addPolygon(QPolygonF([QPointF(*xy) for xy in points]))
+        path.closeSubpath()
+    elif shape == "cut" and corner:
+        points = [(left + corner, top), (right, top), (right, bottom - corner), (right - corner, bottom), (left, bottom),
+                  (left, top + corner)]
+        path.addPolygon(QPolygonF([QPointF(*xy) for xy in points]))
+        path.closeSubpath()
+    else:
+        path.addRect(rect)
+    return path
+
+
+def paint_pattern(p: QPainter, rect: QRectF, kind: str, color: QColor) -> None:
+    """Обрезку по форме делает вызывающий."""
+    if kind == "none":
+        return
+    tone = QColor(color)
+    tone.setAlpha(26)
+    p.setPen(Qt.PenStyle.NoPen)
+    if kind == "scan":
+        y = rect.top()
+        while y < rect.bottom():
+            p.fillRect(QRectF(rect.left(), y, rect.width(), 1), tone)
+            y += 3
+    elif kind == "dots":
+        tone.setAlpha(42)
+        p.setBrush(tone)
+        for row in range(int(rect.height() // 8) + 1):
+            for column in range(int(rect.width() // 8) + 1):
+                p.drawEllipse(QPointF(rect.left() + 4 + column * 8, rect.top() + 4 + row * 8), 1, 1)
+    elif kind == "diagonal":
+        p.setBrush(tone)
+        x = rect.left() - rect.height()
+        while x < rect.right():
+            p.drawPolygon(QPolygonF([QPointF(x, rect.bottom()), QPointF(x + rect.height(), rect.top()),
+                                     QPointF(x + rect.height() + 6, rect.top()), QPointF(x + 6, rect.bottom())]))
+            x += 14
+    elif kind == "grid":
+        x, y = rect.left(), rect.top()
+        while x < rect.right():
+            p.fillRect(QRectF(x, rect.top(), 1, rect.height()), tone)
+            x += 12
+        while y < rect.bottom():
+            p.fillRect(QRectF(rect.left(), y, rect.width(), 1), tone)
+            y += 12
 
 
 def number(value: int) -> str:
@@ -113,7 +166,7 @@ class OverlayWindow(QWidget):
         self._apply_flags(enabled)  # Qt при смене флагов прячет окно
         self.setVisible(visible)
 
-    def place(self, position: str, margin: int = MARGIN) -> None:
+    def place(self, position: str, margin: int) -> None:
         area = QGuiApplication.primaryScreen().geometry()
         vertical, _, horizontal = position.partition("-")
         x = {

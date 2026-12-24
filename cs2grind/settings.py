@@ -7,18 +7,16 @@ from .achievements import GRIND, RARE
 from .config import DEFAULTS
 from .missions import METRICS, SCOPES
 
-ACCENTS = ("amber", "ice", "lime", "rose", "white")
 CORNERS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
 CHOICES = {
     "economy.multikill_mode": ("upgrade", "cumulative"),
     "overlay.position": (*CORNERS, "custom"),
     "overlay.popup_position": CORNERS,
-    "overlay.accent": ACCENTS,
 }
 RANGES = {
-    "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.volume": (0.0, 1.0),
+    "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.popup_scale": (0.6, 2.0), "overlay.margin": (0, 400), "overlay.volume": (0.0, 1.0),
     "overlay.popup_seconds": (2, 15), "missions.drop_chance": (0, 100),
-    "casino.upgrade_margin": (0, 90), "casino.big_win": (2, 1000), "achievements.brink_hp": (1, 100),
+    "casino.upgrade_margin": (0, 90), "casino.mines_margin": (0, 90), "casino.big_win": (2, 1000), "achievements.brink_hp": (1, 100),
 }
 EDITABLE = ("economy", "achievements", "missions", "casino", "overlay")
 MAX_REWARD = 1_000_000

@@ -1,3 +1,8 @@
+Handjet: Copyright 2018 The Handjet Project Authors
+Tektur: Copyright 2023 The Tektur Project Authors
+JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors
+Russo One: Copyright (c) 2011-2012, Jovanny Lemonad (jovanny.ru), with Reserved Font Name "Russo"
+Unbounded: Copyright 2022 The Unbounded Project Authors
 Copyright 2019 The Sofia Sans Project Authors (https://github.com/lettersoup/Sofia-Sans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
