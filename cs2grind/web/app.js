@@ -225,6 +225,7 @@ source.onmessage = async (message) => {
     return;
   }
   if (event.type === "bet") betsEvent();
+  if (event.type === "chance") { betsEvent(); return; }
   if (event.type.startsWith("fun")) { funEvent(event); return; }
   if (event.type === "config") { funEvent(event); await reloadSettings(); await reloadLook(); }
   else refresh();

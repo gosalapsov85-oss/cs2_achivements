@@ -163,6 +163,7 @@ class Tracker:
         return {
             "map": self.map_name.split("/")[-1], "us": self._score[self._team], "them": self._score["T" if self._team == "CT" else "CT"],
             "me": {"name": self.name, **self._table}, "mates": list(self._mates.values()), "recent": list(self._results),
+            "goal": 9 if self._mode == "scrimcomp2v2" else 13,
             "open": early and self._map_phase == "live",
         }
 

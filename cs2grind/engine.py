@@ -58,6 +58,7 @@ class Engine(threading.Thread):
         self._stopping = False
         self._changed = False
         self.listeners: list[Callable[[Fact], None]] = []  # ставки: те же факты, что и у правил
+        self.watchers: list[Callable[[dict | None], None]] = []  # шанс матча: смотрит на счёт после пакета GSI
 
     # ---------- вызывается из любых потоков ----------
     def submit(self, kind: str, data: Any = None) -> bool:
@@ -114,6 +115,8 @@ class Engine(threading.Thread):
             before = self._status()
             self._last_gsi = now
             self.tracker.on_gsi(data, now)
+            for watcher in self.watchers:
+                watcher(self.tracker.match_info(now))
             self._changed |= before != self._status()
         elif kind == "log":
             before = self._status()

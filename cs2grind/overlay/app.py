@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from ..config import Config
 from ..engine import Engine
 from ..preview import Previewer
+from .chance import ChanceWindow
 from .game import GameWindow
 from .hotkeys import Hotkeys
 from .hud import Hud
@@ -46,8 +47,10 @@ class Overlay(QObject):
         self.actions, self.views = actions or {}, views or {}  # апгрейд, колесо и ставка по клавише
         self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play), WheelWindow(self.sounds.play), DialWindow(self.sounds.play)
         self.auction = AuctionWindow()
+        self.chance = ChanceWindow(self._on_chance_moved)
         for reel in (self.wheel, self.bonus, self.dial):
             reel.done = self._spin_done
+        self._chance_view: dict | None = None  # настоящий матч, пока на экране проба
         self._position = cfg["position"]
         self.visible = True
         if previewer:  # сигнал из потока Flask доставляется в главный поток
@@ -109,6 +112,9 @@ class Overlay(QObject):
             if event["type"] in ("quick", "fun_spin", "bonus_spin", "fun", "fun_time"):
                 self._on_reel(event)
                 continue  # баланс не обновляем: он выдал бы исход до конца прокрутки
+            if event["type"] == "chance":
+                self._on_chance(event)
+                continue
             if event["type"] == "config":
                 self._on_config()
             elif event.get("demo"):
@@ -132,6 +138,26 @@ class Overlay(QObject):
         else:
             self._show_reels()
             {"quick": self.dial, "fun_spin": self.wheel, "bonus_spin": self.bonus}[event["type"]].push(event["spin"])
+
+    def _on_chance(self, event: dict) -> None:
+        demo = bool(event.get("demo"))
+        if demo:  # проба из меню: поверх него и без матча
+            self._demo.start()
+            QTimer.singleShot(6500, self._end_chance_demo)
+            self._show_windows()
+        else:
+            self._chance_view = event["view"]
+        self.chance.show_view(event["view"], demo)
+        if self.chance.isVisible():
+            self.chance.raise_()
+
+    def _end_chance_demo(self) -> None:
+        """Вернуть на экран настоящий матч, если во время пробы он не сменился."""
+        if self.chance.sample:
+            self.chance.show_view({**self._chance_view, "before": None} if self._chance_view else None)
+
+    def _on_chance_moved(self, x: float, y: float) -> None:
+        self.config.update("chance", place="custom", x=round(x, 4), y=round(y, 4))
 
     def _show_event(self, event: dict) -> None:
         kind = event["type"]
@@ -175,7 +201,7 @@ class Overlay(QObject):
     def _raise(self) -> None:
         if self._menu_open():
             return  # не перекрываем меню
-        for window in (self.auction, self.hud, self.wheel, self.bonus, self.dial, self.popups):
+        for window in (self.auction, self.hud, self.wheel, self.bonus, self.dial, self.chance, self.popups):
             if window.isVisible():
                 window.raise_()
 
@@ -213,6 +239,7 @@ class Overlay(QObject):
         self.bonus.allow(over)
         self.wheel.allow(shown)
         self.auction.allow(shown)
+        self.chance.allow(shown)
 
     def toggle_overlay(self) -> None:
         self.visible = not self.visible
@@ -297,11 +324,13 @@ class Overlay(QObject):
             self.hud.movable = not cfg["click_through"]
             self.hud.set_click_through(cfg["click_through"])
         look = self.config.section("look")
-        for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction):
+        for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction, self.chance):
             window.area = self.game.area
         self.wheel.fun = self.config.section("fun")
         for reel in (self.wheel, self.bonus, self.dial):
             reel.configure(self.config.section("stage"))
+        stage = self.config.section("stage")
+        self.chance.apply(self.config.section("chance"), self.hud.movable, stage["smooth"] and not stage["light"])
         self.hud.apply(cfg, look["hud"])
         self.popups.apply(cfg, look["cards"])
         self.sounds.set_volume(cfg["volume"] if cfg["sound"] else 0)

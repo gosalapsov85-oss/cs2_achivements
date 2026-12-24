@@ -86,6 +86,8 @@ DEFAULTS: dict[str, Any] = {
     # Экран поверх игры: ниже частота и меньше эффектов — больше FPS в CS2.
     "stage": {"smooth": True, "confetti": True, "light": False, "finish": "random"},
     "bet": {"stake": 50, "max_stake": 500, "margin": 20, "max_coef": 3.0, "match_profit": 1000},
+    # Шанс победы в матче после раунда. seconds: 0 — виден всегда; x и y — доли свободного места, если блок перетащили.
+    "chance": {"enabled": True, "start": 50, "reset": True, "seconds": 8, "place": "top-center", "x": 0.5, "y": 0.13, "size": 100},
     "bonus": {
         "enabled": True, "per_match": 3, "margin": 20, "seconds": 5,
         "ace": 100, "clutch_2": 40, "clutch_3": 80, "clutch_4": 160, "clutch_5": 300,

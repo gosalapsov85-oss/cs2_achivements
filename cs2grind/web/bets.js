@@ -1,7 +1,7 @@
 // Ставка на свой раунд и бесплатные прокруты. Коэффициент считает сервер.
 import { api, el, fail, fill, num } from "./ui.js";
 import { pct } from "./casino.js";
-import { group, hotkey, number, toggle } from "./settings.js";
+import { PLACES, choice, group, hotkey, number, toggle } from "./settings.js";
 import { drawWheel, makeDisc } from "./wheel.js";
 
 let page = null;
@@ -13,6 +13,7 @@ const kd = (p) => `${p.kills} / ${p.deaths} / ${p.assists}`;
 
 export async function betsView(root) {
   let data = await api("/api/bets");
+  const chanceNow = el("p", { className: "lead" }), start = number("Шанс на старте, %", "chance.start", { min: 1, max: 99 });
   const board = el("div"), wheel = el("canvas", { className: "wheel-canvas" }), about = el("p", { className: "muted" });
   const stake = el("input", { type: "number", step: "any", min: data.min_stake, value: data.settings.stake, "aria-label": "Ставка" });
   const go = el("button", { type: "button", className: "primary big" }), said = el("p", { className: "muted", role: "status" });
@@ -29,7 +30,9 @@ export async function betsView(root) {
   stake.oninput = label;
 
   function draw() {
-    const { match, odds, last, bonus } = data;
+    const { match, odds, last, bonus, chance } = data, field = start.querySelector("input");
+    chanceNow.textContent = chance.now ? `Сейчас ${chance.now.chance}% при счёте ${chance.now.us}:${chance.now.them}` : "Начнёт считать в соревновательном матче.";
+    if (document.activeElement !== field) field.value = chance.start; // после матча возвращается к 50
     go.disabled = !odds.open;
     stake.disabled = Boolean(data.bet);
     label();
@@ -62,6 +65,12 @@ export async function betsView(root) {
       el("section", { className: "panel" }, el("h2", {}, "Следующий раунд"), board, el("div", { className: "bet-row" }, stake, go), said),
       el("section", { className: "panel bonus" }, el("h2", {}, "Бесплатный прокрут"), el("p", {}, "Выпадает сам за эйс и клатч в соревновательном матче."), wheel, about)),
     el("div", { className: "columns" },
+      group("Шанс победы в матче", chanceNow, start,
+        toggle("После матча вернуть 50%", "chance.reset"), toggle("Показывать после раунда", "chance.enabled"),
+        number("Сколько секунд показывать, 0: всегда", "chance.seconds", { max: 60 }), number("Размер, %", "chance.size", { min: 60, max: 200 }),
+        choice("Место", "chance.place", { ...PLACES, custom: "Своё, перетащить по F7" }),
+        el("button", { type: "button", onclick: () => api("/api/chance/demo", "POST").catch(fail) }, "Показать поверх игры"),
+        el("p", { className: "muted" }, "Считается из стартового процента и счёта. На ставки не влияет.")),
       group("Ставка", hotkey("Поставить прямо в игре", "bet"), number("Сколько ставить клавишей", "bet.stake", { min: data.min_stake }), number("Самая большая ставка", "bet.max_stake", { min: 1 }),
         number("Маржа, %", "bet.margin", { min: 5, max: 90 }), number("Самый большой коэффициент", "bet.max_coef", { min: 1.1, max: 20 }), number("Предел прибыли за матч", "bet.match_profit", { max: 10000000 })),
       group("Бесплатный прокрут", toggle("Включён", "bonus.enabled"), number("Сколько раз за матч", "bonus.per_match", { max: 30 }), number("Маржа, %", "bonus.margin", { max: 90 }), number("Сколько секунд крутить", "bonus.seconds", { min: 3, max: 12 }),

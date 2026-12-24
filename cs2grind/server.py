@@ -16,6 +16,7 @@ from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
 from .bets import Bets
+from .chance import DEMO, MatchChance
 from .casino import Casino, CasinoError
 from .config import Config
 from .debug import SCENARIOS, STYLES, preview
@@ -53,7 +54,9 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     casino = Casino(config, store)
     fun = Fun(config, store, engine.bus.publish)
     bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
-    engine.listeners.append(bets.on_fact)
+    chance = MatchChance(config, engine.bus.publish)
+    engine.listeners += [bets.on_fact, chance.on_fact]
+    engine.watchers.append(chance.look)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
 
     @app.before_request
@@ -311,12 +314,17 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     # ---------- ставка на раунд ----------
     @app.get("/api/bets")
     def bets_view():
-        return jsonify(bets.view())
+        return jsonify({**bets.view(), "chance": chance.view()})
 
     @app.post("/api/bets")
     def bets_place():
         bets.place(body().get("stake"))
-        return jsonify(bets.view())
+        return bets_view()
+
+    @app.post("/api/chance/demo")
+    def chance_demo():
+        engine.submit("publish", {"type": "chance", "view": DEMO, "demo": True})
+        return jsonify(ok=True)
 
     # ---------- аукцион и колесо ----------
     @app.get("/api/stage")
