@@ -31,6 +31,7 @@ from .settings import EDITABLE, SettingError, validate
 from .preview import NoPreview, Previewer
 from .profile import ProfileError
 from .scene import MAX_IMAGE, Scene, SceneError
+from .servers import ServerError, Servers
 from .sounds import Library, SoundError, collection
 from .storage import NotEnoughCredits, Store
 
@@ -60,6 +61,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     casino, daily = Casino(config, store), engine.rules.daily
     fun = Fun(config, store, engine.bus.publish)
     bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
+    servers = Servers(store, engine.bus.publish)
     chance = MatchChance(config, engine.bus.publish)
     scene = Scene(store, engine.bus.publish, bets.panel, data_dir / "images" if data_dir else None)
     engine.listeners += [bets.on_fact, chance.on_fact, scene.on_fact]
@@ -169,6 +171,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(FunError)
     @app.errorhandler(SceneError)
     @app.errorhandler(SoundError)
+    @app.errorhandler(ServerError)
     @app.errorhandler(ProfileError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
@@ -384,7 +387,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
 
     app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin, "bet": bets.place_by_key,  # для горячих клавиш
                              "ally_down": lambda: scene.alive("us", -1), "enemy_down": lambda: scene.alive("them", -1),
-                             "counter": scene.count_key, "next_scene": scene.next_scene}
+                             "counter": scene.count_key, "next_scene": scene.next_scene, "connect": servers.connect}
     app.config["VIEWS"] = {"fun": fun.view, "scene": scene}
 
     @app.post("/api/casino/quick")
@@ -572,6 +575,43 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.get("/api/arsenal")
     def arsenal():
         return jsonify(engine.rules.forge.view())
+
+    # ---------- серверы ----------
+    @app.get("/api/servers")
+    def servers_view():
+        return jsonify(servers.view())
+
+    @app.post("/api/servers/connect")
+    def servers_connect():
+        data = body()
+        return jsonify(servers.connect(data.get("address") or "", data.get("launch") is True))
+
+    @app.delete("/api/servers/recent")
+    def servers_forget():
+        servers.forget()
+        return jsonify(servers.view())
+
+    @app.post("/api/servers/sites")
+    def servers_add():
+        servers.add_site(body().get("name"), body().get("url"))
+        return jsonify(servers.view())
+
+    @app.delete("/api/servers/sites/<int:number>")
+    def servers_remove(number: int):
+        servers.remove_site(number)
+        return jsonify(servers.view())
+
+    # ---------- кристаллы ----------
+    @app.post("/api/crystals")
+    def crystals():
+        count, rate = body().get("count"), config.section("crystals")["rate"]
+        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 1_000_000:
+            return jsonify(error="Нужно целое число кристаллов"), 400
+        with store.transaction():
+            store.spend(count * rate, f"Обмен на кристаллы: {count}", "exchange")
+            have = store.add_stat("crystals", count)
+        engine.submit("publish", {"type": "credit", "amount": -count * rate, "reason": "Обмен на кристаллы", "balance": store.stat("balance")})
+        return jsonify(crystals=have, balance=store.stat("balance"))
 
     # ---------- магазин ----------
     def shop_view():

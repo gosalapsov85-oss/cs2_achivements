@@ -38,14 +38,14 @@ RANGES = {
     "fun.x": (0.0, 1.0), "fun.y": (0.0, 1.0), "fun.panel_x": (0.0, 1.0), "fun.panel_y": (0.0, 1.0),
     "bet.stake": (1, 1_000_000), "bet.max_stake": (1, 1_000_000), "bet.margin": (5, 90), "bet.max_coef": (1.1, 20.0),
     "chance.start": (1, 99), "chance.seconds": (0, 60), "chance.size": (60, 200), "chance.x": (0.0, 1.0), "chance.y": (0.0, 1.0),
-    "forge.first_kills": (1, 1_000_000), "forge.last_kills": (1, 1_000_000), "forge.step": (0.0, 1.0),
+    "forge.first_kills": (1, 1_000_000), "forge.last_kills": (1, 1_000_000), "forge.step": (0.0, 1.0), "forge.popular_factor": (1.0, 100.0), "crystals.rate": (1, 100_000_000),
     "forge.worth.match": (0.0, 100.0), "forge.worth.deathmatch": (0.0, 100.0), "forge.worth.workshop": (0.0, 100.0), "levels.boost": (0, 100),
     "levels.first": (1, 10_000_000), "levels.last": (1, 10_000_000), "levels.card_every": (0, 100), "levels.seconds": (3, 15), "levels.size": (60, 200),
     "levels.x": (0.0, 1.0), "levels.y": (0.0, 1.0),
     "daily.goal": (1, 100_000), "daily.factor": (1.0, 10.0), "daily.boost": (1.0, 10.0),
     "bet.match_profit": (0, 10_000_000), "bonus.per_match": (0, 30), "bonus.margin": (0, 90), "bonus.seconds": (3, 12),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "daily", "forge", "levels", "hotkeys", "sounds", "profile")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "chance", "daily", "forge", "crystals", "levels", "hotkeys", "sounds", "profile")
 HOTKEY = re.compile(r"((ctrl|alt|shift)\+)*(f([1-9]|1\d|2[0-4])|insert|delete|home|end|page_up|page_down|pause|scroll_lock)", re.I)
 # Здесь лежат кредиты, поэтому допустимы десятые доли.
 MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake",

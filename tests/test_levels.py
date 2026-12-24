@@ -64,22 +64,23 @@ def test_curve_and_cards(game):
 
 def test_weapon_levels_by_kills(game):
     forge, store = game.forge, game.store
-    needs = forge.needs()
+    needs = forge.needs("nova")
+    assert forge.needs("ak47") == [n * 2 for n in needs]
     assert needs[0] == 100 and needs[-1] == 1500 and needs == sorted(needs) and len(needs) == 10
     levels = lambda: {w["id"]: w["level"] for g in forge.view()["groups"] for w in g["weapons"]}  # noqa: E731
-    send(game, MatchMode("match", True, 5, "de_mirage", "competitive"), RoundStart(fresh=True), *[Kill("ak47")] * 99)
+    send(game, MatchMode("match", True, 5, "de_mirage", "competitive"), RoundStart(fresh=True), *[Kill("ak47")] * 199)
     assert levels()["ak47"] == 0
     send(game, Kill("ak47"))
     assert levels()["ak47"] == 1 and levels()["m4a1"] == 0
     assert len([e for e in game.out if e["type"] == "notice" and "AK-47" in e["title"]]) == 1
-    send(game, MatchMode("deathmatch", map="de_mirage", name="deathmatch"), *[Kill("awp")] * 999)
-    assert levels()["awp"] == 0
-    send(game, Kill("awp"))
-    assert levels()["awp"] == 1
+    send(game, MatchMode("deathmatch", map="de_mirage", name="deathmatch"), *[Kill("ssg08")] * 999)
+    assert levels()["ssg08"] == 0
+    send(game, Kill("ssg08"))
+    assert levels()["ssg08"] == 1
     send(game, Kill("banana"), MatchMode("workshop", map="aim_botz"), *[Kill("p90")] * 7)
     assert store.game("guns")["p90"] == 0.07 and "banana" not in store.game("guns")
     with store.transaction():
-        store.save_game("guns", {"ak47": sum(needs)})
+        store.save_game("guns", {"ak47": sum(needs) * 2})
         store.set_stat("level", 1)
 
     def pay(*facts):

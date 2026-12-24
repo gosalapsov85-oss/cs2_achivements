@@ -13,7 +13,7 @@ function draw(root, data) {
   if (!all.some((w) => w.id === picked)) picked = [...all].sort((a, b) => b.kills - a.kills)[0].id;
   const now = all.find((w) => w.id === picked), full = now.level >= data.max;
   const again = () => { const y = scrollY; draw(root, data); scrollTo(0, y); };
-  const pips = (w) => el("div", { className: "pips", role: "img", "aria-label": `Уровень ${w.level} из ${data.max}` }, data.needs.map((_, i) => {
+  const pips = (w) => el("div", { className: "pips", role: "img", "aria-label": `Уровень ${w.level} из ${data.max}` }, Array.from({ length: data.max }, (_, i) => {
     const part = el("u");
     part.style.width = `${i < w.level ? 100 : i === w.level ? w.have / w.need * 100 : 0}%`;
     return el("i", {}, part);
@@ -24,7 +24,7 @@ function draw(root, data) {
         pips(now),
         full ? el("p", { className: "good-text" }, `Прокачано до конца. Убийств: ${count(now.kills)}`)
           : el("div", { className: "bench-next" }, el("strong", {}, `${count(now.have)} / ${count(now.need)} убийств`), el("span", {}, `и станет ${times(now.level + 1, data.step)}`)))),
-    el("p", { className: "muted" }, `Уровень растёт сам от убийств из этого оружия. Убийство в матче идёт за ${count(data.worth.match)}, в DM за ${count(data.worth.deathmatch)}, в мастерской за ${count(data.worth.workshop)}. Множитель работает в матчах и DM.`),
+    el("p", { className: "muted" }, `Уровень растёт сам от убийств из этого оружия. Убийство в матче идёт за ${count(data.worth.match)}, в DM за ${count(data.worth.deathmatch)}, в мастерской за ${count(data.worth.workshop)}. Множитель работает в матчах и DM.${now.popular && data.factor > 1 ? ` Это популярное оружие, на уровень нужно в ${count(data.factor)} раза больше.` : ""}`),
     data.groups.map((group) => el("section", {}, el("h2", {}, group.title), el("div", { className: "guns" }, group.weapons.map((w) => {
       const button = el("button", { type: "button", className: `gun${w.level >= data.max ? " full" : ""}`, onclick: () => { picked = w.id; again(); if (scrollY > 260) scrollTo({ top: 0, behavior: "smooth" }); } },
         weaponArt(w.id), el("strong", {}, w.name), el("b", {}, w.level ? times(w.level, data.step) : ""), pips(w));

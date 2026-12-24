@@ -125,6 +125,11 @@ class Overlay(QObject):
             if event["type"] == "chance":
                 self._on_chance(event)
                 continue
+            if event["type"] == "connect":
+                if self._menu_open():
+                    self.menu_window.leave()
+                QDesktopServices.openUrl(QUrl(event["url"]))
+                continue
             if event["type"] == "xp":
                 self.level.round_over()
                 continue
@@ -324,12 +329,13 @@ class Overlay(QObject):
             self.menu_window.leave()
             return
         if not self.menu_window:
-            self.menu_window = open_menu(f"{self.profile_url}/?menu=1#cases")
+            self.menu_window = open_menu(f"{self.profile_url}/?menu=1#cases", self.actions.get("connect", lambda _text: None))
             if not self.menu_window:
                 self.open_browser()
                 return
             self.menu_window.closed.connect(self._on_menu_closed)
             self.menu_window.crashed.connect(self._on_menu_crashed)
+        self.menu_window.accent = self.config.section("look")["hud"]["accent"]
         self.menu_window.open(self.game.area)
         self._show_windows()
         self._take_mouse(8)

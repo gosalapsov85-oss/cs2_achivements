@@ -91,7 +91,8 @@ function economyPage() {
       number("Опыт за убийство в матче", "levels.xp.match"), number("В DM", "levels.xp.deathmatch"), number("В мастерской", "levels.xp.workshop"), number("За MVP", "levels.mvp"),
       number("Опыта на первый уровень", "levels.first", { min: 1 }), number("Опыта на последний", "levels.last", { min: 1 }),
       number("Кредиты за уровень", "levels.reward"), number("И ещё за номер уровня", "levels.reward_step"), number("Карточка каждые, уровней", "levels.card_every", { max: 100 }), number("К заработку за 10 уровней, %", "levels.boost", { max: 100 })),
-    group("Прокачка оружия", number("Убийств на первый уровень", "forge.first_kills", { min: 1 }), number("Убийств на десятый", "forge.last_kills", { min: 1 }), number("Прибавка за уровень", "forge.step", { max: 1, step: 0.01 }),
+    group("Кристаллы", number("Кредитов за один", "crystals.rate", { min: 1 })),
+    group("Прокачка оружия", number("Убийств на первый уровень", "forge.first_kills", { min: 1 }), number("Убийств на десятый", "forge.last_kills", { min: 1 }), number("Популярное оружие дольше, раз", "forge.popular_factor", { min: 1, max: 100, step: 0.1 }), number("Прибавка за уровень", "forge.step", { max: 1, step: 0.01 }),
       number("Убийство в матче идёт за", "forge.worth.match", { max: 100, step: 0.01 }), number("В DM", "forge.worth.deathmatch", { max: 100, step: 0.01 }), number("В мастерской", "forge.worth.workshop", { max: 100, step: 0.01 })));
 }
 function weaponsPage() {

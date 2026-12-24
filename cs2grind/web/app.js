@@ -1,6 +1,7 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
 import { arsenalView } from "./arsenal.js";
+import { serversView } from "./servers.js";
 import { funEvent, funView } from "./fun.js";
 import { dailyView } from "./daily.js";
 import { betsEvent, betsView } from "./bets.js";
@@ -29,6 +30,7 @@ export const STYLE = { bronze: "Бронза", silver: "Серебро", gold: "
 const SHOP_ICONS = ["shopping-bag", "gamepad", "headphones", "full-pizza", "beer-stein", "coffee-cup", "t-shirt", "ticket", "bed", "cut-diamond", "pistol-gun", "bowie-knife"];
 
 export const app = {
+  inGame,
   state: await api("/api/state"),
   refresh,
   bigWin: () => settings.casino.big_win,
@@ -49,6 +51,8 @@ export const app = {
 initCasino(app);
 $("wallet-icon").append(icon("two-coins"));
 $("balance").textContent = num(app.state.balance);
+const drawCrystals = () => fill($("crystals"), icon("cut-diamond"), num(app.state.stats.crystals || 0));
+drawCrystals();
 $("debug-tab").hidden = !app.state.debug;
 $("version").textContent = `v${app.state.version}`;
 document.querySelectorAll("#tabs a").forEach((a) => a.prepend(icon(a.dataset.icon)));
@@ -56,12 +60,34 @@ document.addEventListener("click", (event) => { if (event.target.closest("button
 
 // ---------- магазин ----------
 async function shopView(root) { drawShop(root, await api("/api/shop")); }
+function exchange(root, data) {
+  const rate = settings.crystals.rate, balance = app.state.balance, most = Math.floor(balance / rate), have = app.state.stats.crystals || 0;
+  const swap = async (count) => {
+    try {
+      const next = await api("/api/crystals", "POST", { count });
+      sound.buy();
+      app.state.stats.crystals = next.crystals;
+      app.setBalance(next.balance);
+      drawCrystals();
+      drawShop(root, data);
+      toast(`+${num(count)}`, { label: "Кристаллы", art: "cut-diamond" });
+    } catch (error) { fail(error); }
+  };
+  const count = el("input", { type: "number", min: 1, max: Math.max(1, most), step: 1, value: 1, required: true, "aria-label": "Сколько кристаллов" });
+  const price = el("span", {}, `за ${num(rate)} кредитов`);
+  count.oninput = () => { price.textContent = `за ${num(Math.max(0, Math.floor(count.valueAsNumber || 0)) * rate)} кредитов`; };
+  return el("section", { className: "gems" }, el("div", { className: "gems-have" }, icon("cut-diamond"), el("b", {}, num(have)), el("span", {}, "кристаллов")),
+    most ? el("form", { className: "gems-swap", onsubmit: (event) => { event.preventDefault(); swap(count.valueAsNumber); } }, count, price, el("button", { className: "primary" }, "Обменять"),
+      most > 1 && confirmButton(`Все: ${num(most)}`, `Отдать ${num(most * rate)}?`, () => swap(most)))
+      : el("p", {}, `До первого кристалла не хватает ${num(Math.round((rate - balance) * 10) / 10)} кредитов.`),
+    el("small", {}, `1 кристалл = ${num(rate)} кредитов. Обратно не меняются.`));
+}
 function drawShop(root, data) {
   const act = async (url, method, body) => { try { drawShop(root, await api(url, method, body)); return true; } catch (error) { fail(error); return false; } };
   const name = el("input", { maxLength: 60, required: true, placeholder: "Например, вечер без каток" });
   const price = el("input", { type: "number", min: 0.1, step: "any", required: true, placeholder: "5000" });
   const picker = iconPicker(SHOP_ICONS, SHOP_ICONS[0]);
-  root.replaceChildren(el("h1", {}, "Магазин"),
+  root.replaceChildren(el("h1", {}, "Магазин"), exchange(root, data),
     data.items.length ? el("div", { className: "goods" }, data.items.map((item) => {
       const lacks = item.price - app.state.balance;
       const progress = el("i"); progress.style.width = `${Math.min(100, app.state.balance / item.price * 100)}%`;
@@ -122,7 +148,7 @@ function drawBan() {
 }
 
 // ---------- переходы и обновления ----------
-const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, arsenal: arsenalView, debug: debugView,
+const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, arsenal: arsenalView, servers: serversView, debug: debugView,
   missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, screen: screenView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
@@ -150,6 +176,7 @@ function refresh() {
       const balance = next.balance;
       app.state = { ...next, balance: app.state.balance };
       app.setBalance(balance);
+      drawCrystals();
       drawBan();
       const page = view.firstChild;
       if (current === "profile") {

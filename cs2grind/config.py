@@ -69,7 +69,8 @@ DEFAULTS: dict[str, Any] = {
         "eco_money": 2000,
     },
     # Прокачка оружия: убийства на первый и на десятый уровень. worth: за сколько считается убийство в каждом режиме.
-    "forge": {"first_kills": 100, "last_kills": 1500, "step": 0.1, "worth": {"match": 1, "deathmatch": 0.1, "workshop": 0.01}},
+    "forge": {"first_kills": 100, "last_kills": 1500, "step": 0.1, "popular_factor": 2, "worth": {"match": 1, "deathmatch": 0.1, "workshop": 0.01}},
+    "crystals": {"rate": 1000},  # сколько кредитов стоит один кристалл
     # Уровень игрока. first и last — опыт на первый и на последний уровень; 500 — это 50 убийств в матчах.
     "levels": {
         "enabled": True, "xp": {"match": 10, "deathmatch": 1, "workshop": 0.1}, "mvp": 50, "first": 500, "last": 50000,
