@@ -44,6 +44,14 @@ function matchRow(m, act) {
     mode, confirmButton("Убрать", "Точно?", () => act(`/api/profile/matches/${m.id}`, "DELETE"), "quiet small"));
 }
 
+function levelBar({ level, have, need, max }) {
+  const bar = el("i");
+  bar.style.width = `${Math.min(100, have / need * 100)}%`;
+  return el("div", { className: "xp" }, el("b", { "aria-label": `Уровень ${level}` }, level), el("div", {},
+    el("div", { className: "xp-text" }, el("strong", {}, level >= max ? "Максимальный уровень" : `До ${level + 1} уровня ${num(Math.max(0.1, Math.round((need - have) * 10) / 10))} XP`), el("span", {}, `${num(have)} / ${num(need)}`)),
+    el("div", { className: "xp-bar", role: "progressbar", "aria-valuenow": Math.round(have / need * 100) }, bar)));
+}
+
 export function drawProfile(root) {
   const s = app.state, side = s.sides || {};
   const act = async (url, method, body) => { try { data = { ...data, ...await api(url, method, body) }; await loadProfile(); } catch (error) { fail(error); } if (root.isConnected) drawProfile(root); };
@@ -71,6 +79,7 @@ export function drawProfile(root) {
       el("ul", { className: "status" }, status.map(([on, yes, no]) => el("li", { className: on ? "on" : "" }, on ? yes : no)), rewards && el("li", { className: "on" }, `${rewards}, ${s.status.map.split("/").pop()}`))),
       el("div", { className: "ranked-box" }, el("span", {}, "Сейчас играю"), ranked)),
 
+    s.level?.enabled && levelBar(s.level),
     el("div", { className: "record" },
       el("div", { className: "mode-list", role: "group", "aria-label": "Режим" }, modes.map((m) => {
         const button = el("button", { type: "button", onclick: () => { shown = m.id; drawProfile(root); } }, el("span", {}, m.title), el("b", {}, kd(m).toFixed(2)));

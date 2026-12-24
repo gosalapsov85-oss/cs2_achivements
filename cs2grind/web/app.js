@@ -1,5 +1,6 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
+import { arsenalView } from "./arsenal.js";
 import { funEvent, funView } from "./fun.js";
 import { dailyView } from "./daily.js";
 import { betsEvent, betsView } from "./bets.js";
@@ -121,7 +122,7 @@ function drawBan() {
 }
 
 // ---------- переходы и обновления ----------
-const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
+const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, arsenal: arsenalView, debug: debugView,
   missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, screen: screenView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
@@ -166,6 +167,7 @@ source.onmessage = async (message) => {
   if (event.type === "achievement" && !inGame) toast(event.title, { text: event.description, color: `var(--${event.style})`, art: event.icon,
     label: `${STYLE[event.style]}${event.reward ? `, +${num(event.reward)}` : ""}` });
   if (event.type === "mission" && !inGame && event.state !== "failed") toast(event.title, { art: "on-target", label: event.state === "new" ? `Новое задание, ${event.scope_label}` : "Задание выполнено", text: `+${num(event.reward)}` });
+  if (event.type === "level" && !inGame) toast(`Уровень ${event.level}`, { label: `Новый уровень, +${num(event.reward)}`, text: event.card ? `Карточка: ${event.card.name} «${event.card.finish_name}»` : "", art: "laurels-trophy" });
   if (event.type === "notice" && !inGame) toast(event.title, { label: event.label, art: event.icon });
   if (event.type === "quick") { // исход покажет экран в игре; в браузере скажем о нём, когда докрутится
     const { won, win, stake, seconds } = event.spin;

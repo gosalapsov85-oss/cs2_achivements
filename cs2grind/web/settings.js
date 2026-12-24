@@ -20,7 +20,7 @@ export async function save(path, value) {
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
 export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
-  if (/^(economy\.(?!dm_headshot)|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor)|bet\.(?!margin)|bonus\.(ace|clutch))/.test(path)) step = "any"; // кредиты бывают дробными
+  if (/^(economy\.(?!dm_headshot)|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor)|bet\.(?!margin)|bonus\.(ace|clutch)|levels\.(xp|mvp|reward))/.test(path)) step = "any"; // кредиты бывают дробными
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
@@ -85,7 +85,13 @@ function economyPage() {
       number("Установка бомбы", "economy.plant"), number("Дефьюз", "economy.defuse"), number("Ниндзя-дефьюз", "economy.ninja_defuse")),
     group("Клатчи", ...[2, 3, 4, 5].map((n) => number(`1 против ${n}`, `economy.clutch.${n}`))),
     group("Вне матчей", el("p", { className: "muted" }, "Плата за убийство. 0 — не начислять. Ачивки и задания здесь не идут."),
-      number("Deathmatch", "economy.side_modes.deathmatch"), number("Deathmatch, надбавка за хедшот, %", "economy.dm_headshot", { max: 1000 }), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")));
+      number("Deathmatch", "economy.side_modes.deathmatch"), number("Deathmatch, надбавка за хедшот, %", "economy.dm_headshot", { max: 1000 }), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")),
+    group("Уровень игрока", el("p", { className: "muted" }, "Опыт идёт только за свои убийства и MVP. Полоска появляется после раунда и пока держишь Tab. Подвинуть её можно после F7."),
+      toggle("Считать опыт", "levels.enabled"), toggle("Показывать после раунда", "levels.show_round"), toggle("Показывать по Tab", "levels.show_tab"), number("Размер полоски, %", "levels.size", { min: 60, max: 200 }),
+      number("Опыт за убийство в матче", "levels.xp.match"), number("В DM", "levels.xp.deathmatch"), number("В мастерской", "levels.xp.workshop"), number("За MVP", "levels.mvp"),
+      number("Опыта на первый уровень", "levels.first", { min: 1 }), number("Опыта на последний", "levels.last", { min: 1 }),
+      number("Кредиты за уровень", "levels.reward"), number("И ещё за номер уровня", "levels.reward_step"), number("Карточка каждые, уровней", "levels.card_every", { max: 100 })),
+    group("Прокачка оружия", number("Цена первого уровня", "forge.first", { min: 1 }), number("Цена десятого", "forge.last", { min: 1 }), number("Прибавка за уровень", "forge.step", { max: 1, step: 0.01 })));
 }
 function weaponsPage() {
   const table = (title, note, path) => el("section", { className: "panel" }, el("h2", {}, title), el("p", { className: "muted" }, note),

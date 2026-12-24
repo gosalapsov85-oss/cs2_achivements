@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS matches (
     rounds INTEGER NOT NULL DEFAULT 0, round_wins INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
     losses INTEGER NOT NULL DEFAULT 0, us INTEGER, them INTEGER, finished INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, weapon TEXT NOT NULL, finish INTEGER NOT NULL,
+    rarity TEXT NOT NULL, level INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS drops (
@@ -45,7 +49,7 @@ CREATE TABLE IF NOT EXISTS drops (
     prize TEXT NOT NULL, cost INTEGER NOT NULL, win INTEGER NOT NULL
 );
 """
-PROGRESS_TABLES = ("games", "stats", "achievements", "history", "purchases", "drops", "matches")
+PROGRESS_TABLES = ("games", "stats", "achievements", "history", "purchases", "drops", "matches", "cards")
 VERSION = 3
 MATCH_SUMS = ("kills", "deaths", "headshots", "mvps", "clutches", "rounds", "round_wins", "wins", "losses")
 
@@ -192,6 +196,13 @@ class Store:
 
     def history(self, limit: int = 100, before: int | None = None) -> list[dict]:
         return self._rows("SELECT * FROM history WHERE id < ? ORDER BY id DESC LIMIT ?", (before or 2**62, limit))
+
+    # ---------- карточки за уровни ----------
+    def add_card(self, now: float, weapon: str, finish: int, rarity: str, level: int) -> None:
+        self._db.execute("INSERT INTO cards (ts, weapon, finish, rarity, level) VALUES (?, ?, ?, ?, ?)", (now, weapon, finish, rarity, level))
+
+    def cards(self) -> list[dict]:
+        return self._rows("SELECT * FROM cards ORDER BY id DESC")
 
     # ---------- достижения ----------
     def unlock(self, achievement: str, tier: int = 0) -> bool:

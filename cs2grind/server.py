@@ -29,6 +29,7 @@ from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check,
 from .missions import METRICS, SCOPES
 from .settings import EDITABLE, SettingError, validate
 from .preview import NoPreview, Previewer
+from .forge import ForgeError
 from .profile import ProfileError
 from .scene import MAX_IMAGE, Scene, SceneError
 from .sounds import Library, SoundError, collection
@@ -170,6 +171,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(SceneError)
     @app.errorhandler(SoundError)
     @app.errorhandler(ProfileError)
+    @app.errorhandler(ForgeError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
@@ -567,6 +569,17 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         with store.transaction():
             store.delete_case(case_id)
         return jsonify(casino.view())
+
+    # ---------- прокачка оружия и карточки ----------
+    @app.get("/api/arsenal")
+    def arsenal():
+        return jsonify(engine.rules.forge.view())
+
+    @app.post("/api/arsenal/<weapon>")
+    def arsenal_upgrade(weapon: str):
+        done = engine.rules.forge.upgrade(weapon)
+        engine.submit("publish", {"type": "credit", "amount": -done["price"], "reason": f"Прокачка: {done['name']}", "balance": store.stat("balance")})
+        return jsonify({**engine.rules.forge.view(), "balance": store.stat("balance")})
 
     # ---------- магазин ----------
     def shop_view():

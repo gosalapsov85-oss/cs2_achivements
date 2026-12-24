@@ -22,6 +22,7 @@ from .hotkeys import Hotkeys
 from .hud import Hud
 from .menu import Menu, open_menu
 from .popups import Popups
+from .level import LevelWindow
 from .reels import AuctionWindow, DialWindow, WheelWindow
 from .samples import render
 from .sound import Sounds
@@ -49,6 +50,7 @@ class Overlay(QObject):
         self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play, self._on_wheel_moved), WheelWindow(self.sounds.play), DialWindow(self.sounds.play, self._on_dial_moved)
         self.auction = AuctionWindow(self._on_auction_moved)
         self.chance = ChanceWindow(self._on_chance_moved)
+        self.level = LevelWindow(lambda: (engine.rules.levels.view(), engine.rules.mode.kind == "match"), self._on_level_moved)
         self.scene = SceneLayer(self.views.get("scene"), self)
         for reel in (self.wheel, self.bonus, self.dial):
             reel.done = self._spin_done
@@ -123,6 +125,9 @@ class Overlay(QObject):
             if event["type"] == "chance":
                 self._on_chance(event)
                 continue
+            if event["type"] == "xp":
+                self.level.round_over()
+                continue
             if event["type"] == "config":
                 self._on_config()
             elif event.get("demo"):
@@ -179,6 +184,9 @@ class Overlay(QObject):
         busy = next((reel for reel in (self.dial, self.bonus) if reel.isVisible() and not reel.big), None)
         self.auction.give_way(busy.geometry() if busy else None)
 
+    def _on_level_moved(self, x: float, y: float) -> None:
+        self.config.update("levels", x=x, y=y)
+
     def _on_auction_moved(self, x: float, y: float) -> None:
         self.config.update("fun", panel_place="custom", panel_x=x, panel_y=y)
         self._show_auction()
@@ -200,6 +208,12 @@ class Overlay(QObject):
             self.popups.push({
                 "style": "mission", "icon": "time-bomb", "title": f"Пауза {minutes} мин" if minutes else "Пора перезайти", "reward": 0,
                 "label": "Похоже на накрутку" if minutes else "Дальше не считаем", "description": event["reason"], "sound": "notice",
+            })
+        elif kind == "level":
+            card = event["card"]
+            self.popups.push({
+                "style": card["rarity_style"] if card else "mission", "icon": "laurels-trophy", "title": f"Уровень {event['level']}", "reward": event["reward"], "label": "Новый уровень",
+                "description": f"Карточка: {card['name']} «{card['finish_name']}»" if card else "Кредиты уже на балансе", "sound": "tier",
             })
         elif kind == "achievement" and self._cards_on():
             self.popups.push(event)
@@ -228,7 +242,7 @@ class Overlay(QObject):
     def _raise(self) -> None:
         if self._menu_open():
             return  # не перекрываем меню
-        for window in (*self.scene.windows.values(), self.auction, self.hud, self.wheel, self.bonus, self.dial, self.chance, self.popups):
+        for window in (*self.scene.windows.values(), self.auction, self.hud, self.wheel, self.bonus, self.dial, self.chance, self.level, self.popups):
             if window.isVisible():
                 window.raise_()
 
@@ -267,6 +281,7 @@ class Overlay(QObject):
         self.wheel.allow(shown)
         self.auction.allow(shown)
         self.chance.allow(shown)
+        self.level.allow(shown, self.game.active)
         self.scene.allow(shown)
 
     def toggle_overlay(self) -> None:
@@ -358,7 +373,7 @@ class Overlay(QObject):
             self.hud.movable = not cfg["click_through"]
             self.hud.set_click_through(cfg["click_through"])
         look = self.config.section("look")
-        for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction, self.chance):
+        for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction, self.chance, self.level):
             window.area = self.game.area
         fun = self.config.section("fun")
         self.wheel.apply(fun, self.hud.movable)
@@ -372,6 +387,7 @@ class Overlay(QObject):
             reel.configure(self.config.section("stage"))
         stage = self.config.section("stage")
         self.chance.apply(self.config.section("chance"), self.hud.movable, stage["smooth"] and not stage["light"])
+        self.level.apply(self.config.section("levels"), self.hud.movable, stage["smooth"] and not stage["light"], look["hud"]["accent"])
         self.hud.apply(cfg, look["hud"])
         self.popups.apply(cfg, look["cards"])
         self.sounds.configure(cfg["volume"] if cfg["sound"] else 0, self.config.section("sounds"))
