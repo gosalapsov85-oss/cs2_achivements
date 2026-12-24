@@ -78,7 +78,7 @@ def test_upgrade_against_a_shop_item(store, monkeypatch):
     casino.add_item({"name": "Мышка", "price": 900, "icon": "gamepad"})
     monkeypatch.setattr("cs2grind.casino.secrets.randbelow", lambda _: 0)
     result = casino.upgrade(100, 1, 1)  # цена берётся из магазина, а не от браузера
-    assert result["won"] and result["chance"] == pytest.approx(100 / 900 * 0.95)
+    assert result["won"] and result["chance"] == pytest.approx(100 / 900)
     assert store.stat("balance") == 900  # выдан товар, а не кредиты
     with pytest.raises(CasinoError):
         casino.upgrade(100, 900, 999)

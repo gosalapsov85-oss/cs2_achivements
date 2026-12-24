@@ -2,7 +2,7 @@
 import { api, confirmButton, el, fail, fill, fx, toast, wait } from "./ui.js";
 import { PLACES, choice, number, range, toggle } from "./settings.js";
 
-const FONT = { narrow: "Narrow", sofia: "SofiaBig", tektur: "Tektur", pixel: "Pixel", mono: "Mono", russo: "Russo", wide: "Wide", system: "System" };
+const FONT = { narrow: "Narrow", sofia: "SofiaBig", tektur: "Tektur", pixel: "Pixel", mono: "Mono", russo: "Russo", wide: "Wide", dela: "Dela", yeseva: "Yeseva", block: "Block", jost: "Jost", system: "System" };
 const BODY = { ...Object.fromEntries(Object.entries(FONT).map(([k, v]) => [k, `${v}S`])), sofia: "Sofia", system: "Segoe UI" };
 const PARTS = { hud: "Панель", cards: "Карточки", menu: "Меню" };
 let data = null, night = false;
@@ -13,14 +13,19 @@ function light(hex) {
 }
 export function applyMenu(m) {
   const root = document.documentElement, set = (name, value) => root.style.setProperty(name, value);
-  for (const key of ["accent", "bg", "top", "panel", "raised", "line", "text", "muted"]) set(`--${key}`, m[key]);
+  for (const key of ["accent", "bg", "bg2", "top", "panel", "raised", "line", "text", "muted"]) set(`--${key}`, m[key]);
   set("--ink", light(m.accent) ? "#14110a" : "#ffffff");
   set("--top-text", light(m.top) ? "#191714" : "#f4f3ee");
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((sum, c, i) => sum + c * [0.3, 0.59, 0.11][i], 0);
+  const merged = Math.abs(lum(m.accent) - lum(m.top)) < 45; // акцент почти как полоса: такси, плакат
+  set("--tab", merged ? (light(m.top) ? "#191714" : "#f4f3ee") : m.accent); set("--tab-ink", merged ? (light(m.top) ? "#f4f3ee" : "#191714") : light(m.accent) ? "#14110a" : "#ffffff");
   set("--display", `${FONT[m.font]}X, "Segoe UI", sans-serif`);
   set("--body", `${BODY[m.font_small]}, "Segoe UI", sans-serif`);
   set("--radius", `${m.radius}px`); set("--page", `${m.width}px`); set("--zoom", m.zoom / 100); set("--glow", m.glow / 100); set("--shade", `${m.shade}%`);
-  root.style.colorScheme = light(m.bg) ? "light" : "dark";
-  Object.assign(root.dataset, { nav: m.nav, tiles: m.tiles, pattern: m.pattern, upper: m.upper });
+  const day = light(m.panel);
+  root.style.colorScheme = day ? "light" : "dark";
+  set("--good", day ? "#1b7a3d" : "#58d68d"); set("--bad", day ? "#b3261e" : "#ff6b63"); set("--on-bad", day ? "#ffffff" : "#250503");
+  Object.assign(root.dataset, { nav: m.nav, title: m.title, tiles: m.tiles, pattern: m.pattern, upper: m.upper });
   fx.amount = m.effects / 100;
 }
 const take = (next) => { data = next; applyMenu(data.look.menu); };
@@ -49,12 +54,23 @@ async function show(img, body, scale = 1) {
 const same = (a, b) => Object.keys(a).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 const apply = async (body, done) => { try { take(await api("/api/look/apply", "POST", body)); done(); } catch (error) { fail(error); } };
 
+function miniMenu(m) {
+  const title = el("b", {}, m.upper ? "КЕЙСЫ" : "Кейсы");
+  title.style.fontFamily = `${FONT[m.font]}X, sans-serif`;
+  if (m.title === "slab") { title.style.cssText += `;width:fit-content;padding:3px 9px;background:${m.accent};color:${light(m.accent) ? "#14110a" : "#ffffff"}`; }
+  const box = el("div", { className: `mini ${{ top: "bar", bottom: "under" }[m.nav] || ""}`, title: "Меню" }, el("div", { className: "mini-nav" }, [1, 2, 3, 4, 5].map(() => el("i"))),
+    el("div", { className: "mini-page" }, title, el("div", {}, [1, 2, 3].map(() => { const s = el("span"); s.style.borderRadius = `${m.radius / 2}px`; return s; }))));
+  box.style.setProperty("--m-nav", light(m.top) ? "#191714" : "#f4f3ee");
+  for (const key of ["accent", "bg", "bg2", "top", "panel", "line", "text"]) box.style.setProperty(`--m-${key}`, m[key]);
+  return box;
+}
+
 function tile(item, redraw) {
   const hud = el("img", { className: "hud", alt: "" }), card = el("img", { className: "card", alt: "" });
   const now = Object.keys(PARTS).every((p) => same(item.look[p], data.look[p]));
   (async () => { try { await show(hud, { kind: "hud", look: item.look }); await show(card, { kind: "card", style: "legendary", look: item.look }, 0.72); } catch { hud.remove(); card.remove(); } })();
   return el("article", { className: `look-card${now ? " now" : ""}` }, el("div", { className: `scene${night ? " night" : ""}` }, hud, card),
-    el("div", { className: "palette", title: "Цвета меню" }, ["bg", "panel", "raised", "accent", "text"].map((k) => { const i = el("i"); i.style.background = item.look.menu[k]; return i; })),
+    miniMenu(item.look.menu),
     el("div", { className: "look-text" }, el("strong", {}, item.name), item.note && el("p", { className: "muted" }, item.note),
       el("button", { className: now ? "" : "primary", disabled: now, onclick: () => apply({ look: item.look }, redraw) }, now ? "Стоит сейчас" : "Поставить"),
       el("div", { className: "look-parts" }, !now && ["Только:", Object.entries(PARTS).map(([part, title]) => el("button", { onclick: () => apply({ look: item.look, parts: [part] }, redraw) }, title.toLowerCase()))],

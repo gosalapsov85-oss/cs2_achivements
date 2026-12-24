@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
-from PyQt6.QtCore import QByteArray, QPointF, QRect, QRectF, Qt
+from PyQt6.QtCore import QByteArray, QPoint, QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPolygonF
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QWidget
@@ -29,6 +30,10 @@ _FONTS = {
     "mono": (("JetBrainsMono_700Bold.ttf",), 0.72, QFont.Weight.Bold),
     "russo": (("RussoOne_400Regular.ttf",), 0.76, QFont.Weight.Normal),
     "wide": (("Unbounded_700Bold.ttf",), 0.62, QFont.Weight.Bold),
+    "dela": (("DelaGothicOne_400Regular.ttf",), 0.70, QFont.Weight.Normal),
+    "yeseva": (("YesevaOne_400Regular.ttf",), 0.80, QFont.Weight.Normal),
+    "block": (("RubikMonoOne_400Regular.ttf",), 0.60, QFont.Weight.Normal),
+    "jost": (("Jost_700Bold.ttf",), 0.80, QFont.Weight.Bold),
     "system": ((), 0.76, QFont.Weight.Bold),
 }
 _families: dict[str, str] = {}
@@ -176,3 +181,42 @@ class OverlayWindow(QWidget):
         }.get(horizontal, area.center().x() - self.width() // 2)
         y = area.top() + margin if vertical == "top" else area.bottom() - self.height() - margin
         self.move(x, y)
+
+
+class MovableWindow(OverlayWindow):
+    """Окно, которое можно перетащить мышью после F7. Место хранится долями свободного экрана."""
+
+    def __init__(self, moved: Callable[[float, float], None] = lambda x, y: None):
+        super().__init__(click_through=True)
+        self.moved = moved
+        self.movable = False
+        self._drag_from: QPoint | None = None
+
+    def set_movable(self, movable: bool) -> None:
+        if movable != self.movable:
+            self.movable = movable
+            self.set_click_through(not movable)
+
+    def _room(self) -> tuple[QRect, int, int]:
+        area = self.area or QGuiApplication.primaryScreen().geometry()
+        return area, max(0, area.width() - self.width()), max(0, area.height() - self.height())
+
+    def put(self, x: float, y: float) -> None:
+        if self._drag_from is None:
+            area, wide, high = self._room()
+            self.move(area.left() + round(x * wide), area.top() + round(y * high))
+
+    def mousePressEvent(self, event) -> None:
+        self._drag_from = event.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_from is not None:
+            self.move(event.globalPosition().toPoint() - self._drag_from)
+
+    def mouseReleaseEvent(self, _event) -> None:
+        if self._drag_from is None:
+            return
+        self._drag_from = None
+        area, wide, high = self._room()
+        x, y = (self.x() - area.left()) / max(1, wide), (self.y() - area.top()) / max(1, high)
+        self.moved(round(min(1.0, max(0.0, x)), 4), round(min(1.0, max(0.0, y)), 4))

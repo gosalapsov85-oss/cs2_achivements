@@ -1,23 +1,26 @@
 // Настройки, редактор заданий. Каждое поле сохраняется сразу после изменения.
-import { api, audio, confirmButton, el, fail, icon, toast } from "./ui.js";
+import { api, audio, confirmButton, el, fail, icon, toast, useFiles, useSounds } from "./ui.js";
+import { soundsPage } from "./sounds.js";
 
+useFiles(await api("/api/sounds"));
 export let settings = await api("/api/settings");
 export function applySettings(next) {
   settings = next;
   audio.on = next.overlay.sound;
   audio.volume = next.overlay.volume;
+  useSounds(next.sounds);
 }
 applySettings(settings);
 export const reloadSettings = async () => applySettings(await api("/api/settings"));
 
-async function save(path, value) {
+export async function save(path, value) {
   try { applySettings(await api("/api/settings", "POST", { path, value })); return true; }
   catch (error) { fail(error); return false; }
 }
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
 export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
-  if (/^(economy\.|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor))/.test(path)) step = "any"; // кредиты бывают дробными
+  if (/^(economy\.(?!dm_headshot)|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor)|bet\.(?!margin)|bonus\.(ace|clutch)|levels\.(xp|mvp|reward))/.test(path)) step = "any"; // кредиты бывают дробными
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
@@ -55,14 +58,14 @@ export function hotkey(label, action) {
   button.onclick = () => { button.textContent = "Жми клавишу"; button.classList.add("armed"); button.onblur = finish; button.focus(); addEventListener("keydown", listen, true); };
   return el("div", { className: "line" }, el("span", {}, label), button);
 }
-const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
+export const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
 export const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
   "bottom-left": "Слева снизу", "bottom-center": "Снизу по центру", "bottom-right": "Справа снизу" };
 
 export function settingsView(root, sub, state) {
-  const pages = { economy: "Награды", weapons: "Оружие", achievements: "Достижения", other: "Прочее" };
+  const pages = { economy: "Награды", weapons: "Оружие", achievements: "Достижения", sounds: "Звуки", other: "Прочее" };
   const page = pages[sub] ? sub : "economy";
-  const body = { economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), other: otherPage }[page]();
+  const body = { economy: economyPage, weapons: weaponsPage, achievements: () => achievementsPage(state), sounds: soundsPage, other: otherPage }[page]();
   root.replaceChildren(el("h1", {}, "Настройки"),
     el("nav", { className: "subnav", "aria-label": "Разделы настроек" }, Object.entries(pages).map(([key, title]) => {
       const link = el("a", { href: `#settings/${key}` }, title);
@@ -82,12 +85,20 @@ function economyPage() {
       number("Установка бомбы", "economy.plant"), number("Дефьюз", "economy.defuse"), number("Ниндзя-дефьюз", "economy.ninja_defuse")),
     group("Клатчи", ...[2, 3, 4, 5].map((n) => number(`1 против ${n}`, `economy.clutch.${n}`))),
     group("Вне матчей", el("p", { className: "muted" }, "Плата за убийство. 0 — не начислять. Ачивки и задания здесь не идут."),
-      number("Deathmatch", "economy.side_modes.deathmatch"), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")));
+      number("Deathmatch", "economy.side_modes.deathmatch"), number("Deathmatch, надбавка за хедшот, %", "economy.dm_headshot", { max: 1000 }), number("Карты мастерской", "economy.side_modes.workshop"), number("Другие режимы", "economy.side_modes.other")),
+    group("Уровень игрока", el("p", { className: "muted" }, "Опыт идёт только за свои убийства и MVP. Полоска появляется после раунда и пока держишь Tab. Подвинуть её можно после F7."),
+      toggle("Считать опыт", "levels.enabled"), toggle("Показывать после раунда", "levels.show_round"), toggle("Показывать по Tab", "levels.show_tab"), number("Размер полоски, %", "levels.size", { min: 60, max: 200 }),
+      number("Опыт за убийство в матче", "levels.xp.match"), number("В DM", "levels.xp.deathmatch"), number("В мастерской", "levels.xp.workshop"), number("За MVP", "levels.mvp"),
+      number("Опыта на первый уровень", "levels.first", { min: 1 }), number("Опыта на последний", "levels.last", { min: 1 }),
+      number("Кредиты за уровень", "levels.reward"), number("И ещё за номер уровня", "levels.reward_step"), number("Карточка каждые, уровней", "levels.card_every", { max: 100 }), number("К заработку за 10 уровней, %", "levels.boost", { max: 100 })),
+    group("Прокачка оружия", number("Убийств на первый уровень", "forge.first_kills", { min: 1 }), number("Убийств на десятый", "forge.last_kills", { min: 1 }), number("Прибавка за уровень", "forge.step", { max: 1, step: 0.01 }),
+      number("Убийство в матче идёт за", "forge.worth.match", { max: 100, step: 0.01 }), number("В DM", "forge.worth.deathmatch", { max: 100, step: 0.01 }), number("В мастерской", "forge.worth.workshop", { max: 100, step: 0.01 })));
 }
 function weaponsPage() {
-  return el("section", { className: "panel" }, el("h2", {}, "Надбавка за оружие"),
-    el("p", { className: "muted" }, "Прибавляется к обычной награде за убийство."),
-    el("div", { className: "weapon-grid" }, Object.entries(settings.labels.weapons).map(([key, title]) => number(title, `economy.weapons.${key}`))));
+  const table = (title, note, path) => el("section", { className: "panel" }, el("h2", {}, title), el("p", { className: "muted" }, note),
+    el("div", { className: "weapon-grid" }, Object.entries(settings.labels.weapons).map(([key, name]) => number(name, `${path}.${key}`))));
+  return el("div", {}, table("Матчи", "Сколько добавить к обычной награде за убийство.", "economy.weapons"),
+    table("Бой насмерть", `Сколько добавить к обычным ${settings.economy.side_modes.deathmatch.toLocaleString("ru-RU")} за убийство. Хедшот прибавляет ещё ${settings.economy.dm_headshot}% ко всей сумме.`, "economy.dm_weapons"));
 }
 function achievementsPage(state) {
   const enabled = (id) => {
@@ -129,10 +140,12 @@ function otherPage() {
       number("Предел убийств на карте", "antifarm.map_kills", { min: 10 }), number("И не раньше чем через, минут", "antifarm.map_minutes", { max: 1440 }),
       el("p", { className: "muted" }, "Карты, на которых ничего не считаем: части названий через запятую."), maps),
     group("Клавиши", el("p", { className: "muted" }, "Нажми на кнопку, потом на клавишу. Backspace убирает, Esc отменяет."), hotkey("Меню", "settings"), hotkey("Показать или скрыть панель", "toggle_overlay"),
-      hotkey("Двигать панель мышью", "click_through"), hotkey("Апгрейд прямо в игре", "upgrade"), hotkey("Крутить колесо", "wheel")),
-    group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
-    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
-      number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
+      hotkey("Двигать панель мышью", "click_through"), hotkey("Апгрейд прямо в игре", "upgrade"), hotkey("Крутить колесо", "wheel"), hotkey("Ставка на раунд", "bet"),
+      hotkey("Минус наш живой", "ally_down"), hotkey("Минус живой враг", "enemy_down"), hotkey("Счётчик +1", "counter"), hotkey("Следующая сцена", "next_scene")),
+    group("Прокруты в игре", el("p", { className: "muted" }, "Если во время прокрута падает FPS, выключи 60 кадров, потом включи «Максимум FPS»."),
+      toggle("60 кадров в секунду", "stage.smooth"), toggle("Конфетти", "stage.confetti"), toggle("Максимум FPS", "stage.light"),
+      choice("Как останавливается", "stage.finish", { smooth: "Плавно", crawl: "Долго доползает" })),
+    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
       number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
     group("Файл console.log", path),
     group("Сохранения", el("p", { className: "muted" }, "Прогресс и настройки лежат отдельно от программы, новая версия подхватит их сама. Копия базы делается раз в день."), el("p", { className: "path" }, settings.home || "Папка не задана")),

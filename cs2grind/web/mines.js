@@ -30,7 +30,7 @@ export async function minesView(root) {
     if (!root.isConnected || !info.game) return;
     const { opened, ladder } = info.game, heat = opened.length / ladder.length;
     if (document.visibilityState === "visible" && !casino.busy) {
-      sound.beep(heat > 0.5);
+      sound.beep();
       leds.forEach((led) => led.classList.add("on"));
       setTimeout(() => leds.forEach((led) => led.classList.remove("on")), 90);
     }
@@ -97,7 +97,7 @@ export async function minesView(root) {
       result = null;
       bomb.classList.remove("burnt");
       app.setBalance(info.balance);
-      sound.start();
+      sound.arm();
       draw();
       tick();
     });
@@ -129,7 +129,7 @@ export async function minesView(root) {
       // Короткая тишина перед взрывом: кнопка уже горит красным.
       keys[hit].className = "key bomb hit";
       leds.forEach((led) => led.classList.add("on"));
-      sound.beep(true);
+      sound.beep();
       await wait(reduced ? 0 : 420);
       sound.boom();
       if (!reduced) {

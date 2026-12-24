@@ -9,7 +9,7 @@ import logging
 import queue
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .config import Config
 from .events import Fact
@@ -57,6 +57,8 @@ class Engine(threading.Thread):
         self._last_gsi: float | None = None
         self._stopping = False
         self._changed = False
+        self.listeners: list[Callable[[Fact], None]] = []  # ставки: те же факты, что и у правил
+        self.watchers: list[Callable[[dict | None], None]] = []  # шанс матча: смотрит на счёт после пакета GSI
 
     # ---------- вызывается из любых потоков ----------
     def submit(self, kind: str, data: Any = None) -> bool:
@@ -71,6 +73,9 @@ class Engine(threading.Thread):
         self._stopping = True
         if self.is_alive():
             self.join(timeout=3)
+
+    def match(self) -> dict | None:
+        return self.tracker.match_info(time.monotonic())
 
     def snapshot(self) -> dict:
         tracker = self.tracker
@@ -110,6 +115,8 @@ class Engine(threading.Thread):
             before = self._status()
             self._last_gsi = now
             self.tracker.on_gsi(data, now)
+            for watcher in self.watchers:
+                watcher(self.tracker.match_info(now))
             self._changed |= before != self._status()
         elif kind == "log":
             before = self._status()
@@ -144,4 +151,6 @@ class Engine(threading.Thread):
 
     def _on_fact(self, fact: Fact, game: bool = True) -> None:
         self.rules.handle(fact, time.monotonic() if game else None)
+        for listener in self.listeners:
+            listener(fact)
         self._changed = True

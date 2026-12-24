@@ -7,6 +7,7 @@ from PyQt6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
 from PyQt6.QtGui import QImage, QPainter
 
 from ..debug import preview
+from .blocks import block_image
 from .paint_card import CardPainter, card_size, make_shards
 from .paint_hud import HudPainter
 from .theme import load_fonts
@@ -22,6 +23,8 @@ RATIO, PAD = 2, 48  # двойная плотность, поля под оск�
 
 def render(job: dict) -> bytes:
     load_fonts()
+    if job["kind"] == "block":
+        return png(block_image(job["block"], RATIO))
     if job["kind"] == "hud":
         hud = HudPainter(job["look"]["hud"], STATE)
         size, pad = hud.size, 0
@@ -38,6 +41,10 @@ def render(job: dict) -> bytes:
         card = {**preview(job["style"]), "reward": 2500}
         CardPainter(p, look, card, job["age"], 20).paint(QRectF(QPointF(pad, pad), size), make_shards(look, card["style"]))
     p.end()
+    return png(image)
+
+
+def png(image: QImage) -> bytes:
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "PNG")

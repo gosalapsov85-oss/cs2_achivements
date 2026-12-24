@@ -1,6 +1,7 @@
 // Апгрейд: ставка против суммы или товара. Исход приходит с сервера до прокрутки, колесо его только показывает.
 import { api, burst, el, fail, fill, icon, num, reduced, sound, tenth, toast } from "./ui.js";
-import { choice, hotkey, number } from "./settings.js";
+import { choice, hotkey, number, settings } from "./settings.js";
+import { drawEase, travelled } from "./wheel.js";
 import { app, bigWin, casino, pct } from "./casino.js";
 
 export const TICKS = 72;
@@ -56,7 +57,6 @@ export function drawDial(canvas, { chance, angle, trail = 0, state = "" }) {
 
 export async function upgradeView(root) {
   const [info, shop] = await Promise.all([api("/api/casino"), api("/api/shop")]);
-  const margin = info.upgrade_margin / 100;
   const low = info.min_stake, up = (n) => Math.ceil(n * 10 - 1e-6) / 10;
   let angle = 0, item = null, factor = 2, series = 0, first = 0;
   const canvas = el("canvas"), chanceText = el("b"), hint = el("span");
@@ -64,18 +64,18 @@ export async function upgradeView(root) {
   const target = el("input", { type: "number", min: low, step: "any", required: true, "aria-label": "Хочу получить" });
   const go = el("button", { type: "button", className: "primary big" }, "Крутить");
   const again = el("div", { className: "controls" });
-  const betBox = el("div", { className: "plinth", c: "var(--accent)" }), goalBox = el("div", { className: "plinth" });
+  const betBox = el("div", { className: "plinth", c: "var(--tab)" }), goalBox = el("div", { className: "plinth" });
   const goalKind = el("select", { "aria-label": "Что получить" }, el("option", { value: "" }, "Кредиты"), shop.items.map((i) => el("option", { value: i.id }, `${i.name}, ${num(i.price)}`)));
   const goal = () => (item ? item.price : target.valueAsNumber);
-  const chance = () => (stake.valueAsNumber / goal()) * (1 - margin);
-  const valid = () => stake.valueAsNumber >= low && chance() >= 0.0001 && chance() <= 0.9;
+  const chance = () => stake.valueAsNumber / goal();
+  const valid = () => stake.valueAsNumber >= low && chance() >= 0.0001 && chance() <= 0.95;
   const board = el("div", { className: "duel" });
 
   const paint = (state = "") => {
     const c = chance(), ok = valid();
     board.className = `duel ${state}`;
     chanceText.textContent = Number.isFinite(c) ? pct(Math.round(c * 10000) / 100) : "0%";
-    hint.textContent = ok ? "шанс" : !(stake.valueAsNumber >= low) ? `ставка от ${num(low)}` : c > 0.9 ? "цель слишком мала" : "цель слишком велика";
+    hint.textContent = ok ? "шанс" : !(stake.valueAsNumber >= low) ? `ставка от ${num(low)}` : c > 0.95 ? "цель слишком мала" : "цель слишком велика";
     go.disabled = !ok || casino.busy;
     fill(betBox, icon("two-coins"), el("b", {}, num(stake.valueAsNumber || 0)));
     goalBox.style.setProperty("--c", zoneColor(ok ? c : 0));
@@ -91,10 +91,10 @@ export async function upgradeView(root) {
   goalKind.onchange = () => { item = shop.items.find((i) => String(i.id) === goalKind.value) || null; reset(); };
 
   const turn = (to, c) => new Promise((done) => {
-    const from = angle, start = performance.now(), length = reduced ? 1 : 7200;
+    const from = angle, start = performance.now(), length = reduced ? 1 : 7200, ease = drawEase(settings.stage.finish);
     let last = -1, before = from, beat = 0;
     const frame = (now) => {
-      const t = Math.min(1, (now - start) / length), at = from + (to - from) * (1 - (1 - t) ** 4.6), speed = at - before;
+      const t = Math.min(1, (now - start) / length), at = from + travelled(t, to - from, ease), speed = at - before;
       before = at;
       const tick = Math.floor(at * TICKS);
       if (tick !== last) { last = tick; sound.tick(); }
@@ -118,7 +118,7 @@ export async function upgradeView(root) {
       const result = await api("/api/casino/upgrade", "POST", { stake: bet, target: prize, item: chosen?.id });
       paint("spinning-now");
       app.setBalance(app.state.balance - bet);
-      sound.start();
+      sound.spin();
       // Зона по центру сверху, поэтому точка броска сдвинута на половину шанса.
       await turn(Math.ceil(angle) + 6 + result.roll - result.chance / 2, c);
       const state = result.won ? "won" : "lost";
@@ -168,12 +168,15 @@ export async function upgradeView(root) {
   el("div", { className: "dial" }, canvas, el("div", { className: "dial-text" }, chanceText, hint)),
   el("div", { className: "side goal" }, el("small", {}, "Хочу получить"), goalBox, goalKind, target, multipliers));
   fill(root, el("h1", {}, "Апгрейд"), board, el("div", { className: "controls" }, go, again),
-    el("p", { className: "muted" }, `Стрелка в цветной зоне — выигрыш. Маржа ${pct(info.upgrade_margin)} уже учтена в шансе. Целью может быть товар из магазина.`),
+    el("p", { className: "muted" }, "Стрелка в цветной зоне — выигрыш. Целью может быть товар из магазина."),
     el("section", { className: "panel quick-panel" }, el("h2", {}, "Крутить клавишей прямо в игре"),
       el("p", { className: "muted" }, "Нажал клавишу, и апгрейд крутится поверх CS2, меню открывать не надо. Ставка и множитель берутся отсюда."),
       hotkey("Клавиша", "upgrade"), choice("Ставка", "quick.stake_mode", { fixed: "Одна и та же", percent: "Процент от баланса", all: "Весь баланс" }),
       number("Сколько ставить", "quick.stake", { min: low, max: 1e9 }), number("Процент от баланса", "quick.percent", { min: 1, max: 100 }),
       number("Во сколько раз поднять", "quick.factor", { min: 1.1, max: 1000 }), number("Сколько секунд крутить", "quick.seconds", { min: 2, max: 20 }),
+      choice("Где показывать", "quick.place", { right: "Справа, над патронами", center: "По центру", custom: "Своё, перетащить по F7" }),
+      number("Размер, % высоты экрана", "quick.size", { min: 16, max: 60 }),
+      el("p", { className: "muted" }, "Здесь же крутится бесплатный прокрут. Из открытого меню оба показываются крупно по центру."),
       el("div", { className: "controls left" }, el("button", { type: "button", onclick: () => api("/api/casino/quick", "POST").catch(fail) }, "Крутануть сейчас"))));
   target.value = stake.valueAsNumber * 2;
   paint();

@@ -15,17 +15,23 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
+from .bets import Bets
+from .chance import DEMO, MatchChance
 from .casino import Casino, CasinoError
 from .config import Config
 from .debug import SCENARIOS, STYLES, preview
 from .engine import Engine
 from .fun import Fun, FunError
 from .logparser import parse_line
+from . import __version__
 from .events import WEAPONS
 from .look import FONTS, MAX_SAVED, PRESETS, SCHEMA, SECTIONS, LookError, check, full, preset
 from .missions import METRICS, SCOPES
 from .settings import EDITABLE, SettingError, validate
 from .preview import NoPreview, Previewer
+from .profile import ProfileError
+from .scene import MAX_IMAGE, Scene, SceneError
+from .sounds import Library, SoundError, collection
 from .storage import NotEnoughCredits, Store
 
 # В реестре Windows .js бывает записан как text/plain, и браузер отказался бы его выполнять.
@@ -33,6 +39,7 @@ for _type, _ext in (("text/javascript", ".js"), ("text/css", ".css"), ("font/ttf
     mimetypes.add_type(_type, _ext)
 
 WEB = Path(__file__).parent / "web"
+SOUNDS = Path(__file__).parents[1] / "sounds"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -49,9 +56,16 @@ def image_type(raw: bytes) -> str | None:
 def create_app(engine: Engine, store: Store, config: Config, debug: bool = False, local_only: bool = True,
                previewer: Previewer | None = None, data_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
-    casino = Casino(config, store)
+    app.json.sort_keys = False  # порядок вариантов в меню задан в коде, а не алфавитом
+    casino, daily = Casino(config, store), engine.rules.daily
     fun = Fun(config, store, engine.bus.publish)
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
+    bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
+    chance = MatchChance(config, engine.bus.publish)
+    scene = Scene(store, engine.bus.publish, bets.panel, data_dir / "images" if data_dir else None)
+    engine.listeners += [bets.on_fact, chance.on_fact, scene.on_fact]
+    engine.watchers += [chance.look, lambda match: scene.look(match, engine.tracker.alive())]
+    library = app.config["SOUNDS"] = Library(SOUNDS, store, data_dir / "sounds" if data_dir else None)
+    app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # сцена вместе с картинками
 
     @app.before_request
     def guard():
@@ -100,7 +114,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
 
     @app.get("/api/state")
     def state():
-        return jsonify({**engine.snapshot(), "debug": debug})
+        return jsonify({**engine.snapshot(), "debug": debug, "version": __version__})
 
     @app.get("/api/history")
     def history():
@@ -143,6 +157,8 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
             keys, value = ["log", "path"], str(value or "").strip().strip('"')
         else:
             keys, value = validate(path, value, config.section("hotkeys"))
+            if keys[0] == "sounds" and keys[2] == "file" and not library.knows(value):
+                raise SettingError("Такого звука нет")
         config.set(keys, value)
         engine.submit("publish", {"type": "config"})
         return jsonify(settings_view())
@@ -151,12 +167,64 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.errorhandler(CasinoError)
     @app.errorhandler(LookError)
     @app.errorhandler(FunError)
+    @app.errorhandler(SceneError)
+    @app.errorhandler(SoundError)
+    @app.errorhandler(ProfileError)
     def bad_value(error):
         return jsonify(error=str(error)), 400
 
     @app.errorhandler(NotEnoughCredits)
     def no_credits(_error):
         return jsonify(error="Не хватает кредитов"), 402
+
+    # ---------- профиль ----------
+    @app.get("/api/profile")
+    def profile_view():
+        return jsonify(engine.rules.profile.view(min(max(request.args.get("limit", 20, type=int), 1), 500)))
+
+    @app.post("/api/profile/ranked")
+    def profile_ranked():
+        engine.rules.profile.set_ranked(str(body().get("mode")))
+        engine.submit("publish", {"type": "config"})
+        return profile_view()
+
+    @app.patch("/api/profile/matches/<int:match_id>")
+    def profile_move(match_id: int):
+        engine.rules.profile.move(match_id, str(body().get("mode")))
+        return profile_view()
+
+    @app.delete("/api/profile/matches/<int:match_id>")
+    def profile_remove(match_id: int):
+        engine.rules.profile.remove(match_id)
+        return profile_view()
+
+    # ---------- звуки ----------
+    @app.get("/api/sounds")
+    def sounds_view():
+        return jsonify(library.view())
+
+    @app.get("/sounds/<name>.wav")
+    def sound_file(name: str):
+        path = library.path(name)
+        if not path or not path.exists():
+            abort(404)
+        return send_from_directory(path.parent.resolve(), path.name, mimetype="audio/wav")
+
+    @app.post("/api/sounds/set")
+    def sounds_set():
+        config.update("sounds", **collection(str(body().get("id"))))
+        engine.submit("publish", {"type": "config"})
+        return jsonify(settings_view())
+
+    @app.post("/api/sounds/own")
+    def sounds_add():
+        key = library.add(request.args.get("name", ""), request.get_data())
+        return jsonify({**library.view(), "added": key})
+
+    @app.delete("/api/sounds/own/<key>")
+    def sounds_remove(key: str):
+        library.remove(key)
+        return jsonify(library.view())
 
     # ---------- внешний вид ----------
     def look_view() -> dict:
@@ -247,8 +315,8 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     @app.put("/api/art/c4")
     def art_save():
         raw = request.get_data()
-        if not data_dir or not image_type(raw):
-            return jsonify(error="Нужна картинка PNG, JPEG или WebP"), 400
+        if not data_dir or not image_type(raw) or len(raw) > MAX_IMAGE:
+            return jsonify(error="Нужна картинка PNG, JPEG или WebP до 8 МБ"), 400
         (data_dir / "c4.png").write_bytes(raw)
         return jsonify(ok=True)
 
@@ -267,6 +335,23 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     def casino_open():
         data = body()
         return jsonify(casino.open(data.get("id"), data.get("count", 1)))
+
+    @app.get("/api/daily")
+    def daily_view():
+        return jsonify(daily.view())
+
+    @app.post("/api/daily/spin")
+    def daily_spin():
+        return jsonify(spin=daily.spin(), now=time.time())
+
+    @app.post("/api/daily/boost")
+    def daily_boost():
+        daily.boost()
+        return jsonify(daily.view())
+
+    @app.post("/api/daily/open")
+    def daily_open():
+        return jsonify(casino.open_free(str(body().get("name")), daily.use_free))
 
     @app.post("/api/casino/upgrade")
     def casino_upgrade():
@@ -297,12 +382,30 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         except CasinoError as error:
             engine.bus.publish({"type": "notice", "title": str(error), "label": "Апгрейд", "icon": "two-coins"})
 
-    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin}  # для горячих клавиш
+    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin, "bet": bets.place_by_key,  # для горячих клавиш
+                             "ally_down": lambda: scene.alive("us", -1), "enemy_down": lambda: scene.alive("them", -1),
+                             "counter": scene.count_key, "next_scene": scene.next_scene}
+    app.config["VIEWS"] = {"fun": fun.view, "scene": scene}
 
     @app.post("/api/casino/quick")
     def casino_quick():
         quick_upgrade()
         return jsonify(ok=True)  # исход виден только на экране
+
+    # ---------- ставка на раунд ----------
+    @app.get("/api/bets")
+    def bets_view():
+        return jsonify({**bets.view(), "chance": chance.view()})
+
+    @app.post("/api/bets")
+    def bets_place():
+        bets.place(body().get("stake"))
+        return bets_view()
+
+    @app.post("/api/chance/demo")
+    def chance_demo():
+        engine.submit("publish", {"type": "chance", "view": DEMO, "demo": True})
+        return jsonify(ok=True)
 
     # ---------- аукцион и колесо ----------
     @app.get("/api/stage")
@@ -337,6 +440,87 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         if action not in actions:
             abort(404)
         return jsonify(actions[action]())
+
+    # ---------- мастерская экрана ----------
+    def scene_view():
+        return jsonify({**scene.view(sample=True), **scene.schema()})
+
+    @app.get("/api/scene")
+    def scene_get():
+        return scene_view()
+
+    @app.get("/api/scene/live")
+    def scene_live():
+        return jsonify({**scene.view(), "now": time.time()})
+
+    @app.post("/api/scene/blocks")
+    def scene_add():
+        added = scene.add(body().get("type"))
+        return jsonify({**scene.view(sample=True), **scene.schema(), "added": added})
+
+    @app.patch("/api/scene/blocks/<int:block_id>")
+    def scene_edit(block_id: int):
+        scene.edit(block_id, body())
+        return scene_view()
+
+    @app.delete("/api/scene/blocks/<int:block_id>")
+    def scene_remove(block_id: int):
+        scene.remove(block_id)
+        return scene_view()
+
+    @app.post("/api/scene/blocks/<int:block_id>/act")
+    def scene_act(block_id: int):
+        data = body()
+        if data.get("action") == "copy":
+            added = scene.copy(block_id)
+            return jsonify({**scene.view(sample=True), **scene.schema(), "added": added})
+        scene.act(block_id, str(data.get("action")), data.get("value", 1))
+        return scene_view()
+
+    @app.get("/api/scene/blocks/<int:block_id>.png")
+    def scene_png(block_id: int):
+        """Тот же код, что рисует блок поверх игры."""
+        block = next((b for b in scene.view(sample=True)["blocks"] if b["id"] == block_id), None)
+        if not block:
+            abort(404)
+        if not previewer:
+            abort(503)
+        try:
+            return Response(previewer.render({"kind": "block", "block": block}), mimetype="image/png")
+        except NoPreview:
+            abort(503)
+
+    @app.post("/api/scene/<action>")
+    def scene_action(action: str):
+        data = body()
+        if action == "on":
+            scene.switch(bool(data.get("value")))
+        elif action == "alive":
+            scene.alive("us" if data.get("side") == "us" else "them", 1 if data.get("step") == 1 else -1)
+        elif action in ("preset", "save", "load", "forget"):
+            {"preset": scene.preset, "save": scene.save_as, "load": scene.load, "forget": scene.forget}[action](data.get("name"))
+        elif action == "import":
+            scene.import_file(data)
+        else:
+            abort(404)
+        return scene_view()
+
+    @app.get("/api/scene/export")
+    def scene_export():
+        response = jsonify(scene.export())
+        response.headers["Content-Disposition"] = 'attachment; filename="cs2-scene.json"'
+        return response
+
+    @app.put("/api/scene/image")
+    def scene_image_save():
+        return jsonify(file=scene.save_image(request.get_data()))
+
+    @app.get("/api/scene/image/<name>")
+    def scene_image(name: str):
+        path = scene.image_path(name)
+        if not path:
+            abort(404)
+        return send_from_directory(path.parent.resolve(), path.name)
 
     @app.get("/api/mines")
     def mines():
@@ -383,6 +567,11 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         with store.transaction():
             store.delete_case(case_id)
         return jsonify(casino.view())
+
+    # ---------- прокачка оружия и карточки ----------
+    @app.get("/api/arsenal")
+    def arsenal():
+        return jsonify(engine.rules.forge.view())
 
     # ---------- магазин ----------
     def shop_view():

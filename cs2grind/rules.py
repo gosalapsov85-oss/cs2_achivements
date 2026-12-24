@@ -10,11 +10,15 @@ from . import missions
 from .achievements import GRIND, RARE, RARE_BY_ID, TIERS
 from .antifarm import KillWatch
 from .config import Config
+from .daily import Daily
 from .events import (
-    PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
+    PISTOLS, SNIPERS, WEAPONS, Clutch, Death, Defuse, Fact, Headshot, Kill, MatchLoss, MatchMode, MatchWin, Mvp,
     Plant, RoundEnd, RoundStart,
 )
+from .forge import Forge
+from .levels import Levels
 from .money import money
+from .profile import Profile
 from .storage import Store
 
 NOSCOPE_FALLBACK_KILLS = 3
@@ -32,6 +36,11 @@ class Rules:
         # K/D вне матчей ведётся отдельно для каждого режима.
         self.sides: dict[str, Counter[str]] = {}
         self._watch = KillWatch()
+        self.daily = Daily(config, store)
+        self.profile = Profile(config, store)
+        self.levels, self.forge = Levels(config, store), Forge(config, store)
+        self._kill_bonus: float = 0  # прибавка последнего убийства: хедшот может прийти отдельно
+        self._dm_price: float = 0  # сколько стоило последнее убийство в DM: хедшот приходит и отдельным пакетом
         # Вне матча (kind == "") правила полные: так работают кнопки debug.
         self.mode = MatchMode()
         self.mission: missions.ActiveMission | None = None
@@ -57,8 +66,10 @@ class Rules:
         try:
             with self.store.transaction():
                 if not self._suspicious(fact, now):
+                    self.profile.on_fact(fact)
                     self._dispatch(fact)
         except Exception:
+            self.profile.forget()
             self.session, self.sides = before, sides  # база откатилась, сессия должна совпадать с ней
             raise
         self.flush()
@@ -101,6 +112,9 @@ class Rules:
         ban = self.store.game("ban")
         return ban if ban and ban["until"] > time.time() else None
 
+    def paused(self) -> bool:
+        return self._watch.worn or self.ban() is not None
+
     def lift_ban(self) -> None:
         with self.store.transaction():
             self.store.save_game("ban", None)
@@ -114,6 +128,7 @@ class Rules:
         eco = self._config.section("economy")
         if isinstance(fact, MatchMode):
             self.mode = fact
+            self._pay_levels()  # вышли посреди раунда
             self._end_mission()
             return
         if self.mode.kind not in ("", "match") and not isinstance(fact, RoundStart):
@@ -122,6 +137,13 @@ class Rules:
         match fact:
             case Kill():
                 self._on_kill(fact, eco)
+            case Headshot():
+                self._credit(eco["headshot"], "Хедшот")
+                self._forge_bonus(eco["headshot"])
+                self._count("headshots")
+                self._headshot_row += 1
+                if self._multi and self._headshot_row >= 3:
+                    self._unlock_rare("john_wick")
             case Death():
                 self._count("deaths")
                 self.session["streak"] = 0
@@ -150,6 +172,7 @@ class Rules:
             case Mvp():
                 self._count("mvps")
                 self._credit(eco["mvp"], "MVP раунда")
+                self.levels.gain(self._config.section("levels")["mvp"])
             case Plant():
                 self._count("plants")
                 self._credit(eco["plant"], "Бомба установлена")
@@ -167,6 +190,9 @@ class Rules:
                 self._count("clutches")
                 if versus >= 5:
                     self._unlock_rare("lone_hero")
+        if isinstance(fact, (RoundEnd, Mvp, MatchWin, MatchLoss)):
+            self._pay_levels()
+            self._outbox.append({"type": "xp"})  # оверлей сам посмотрит, сколько набралось
         self._advance_mission(fact)
         if isinstance(fact, (MatchWin, MatchLoss)):
             self._end_mission()
@@ -180,7 +206,31 @@ class Rules:
             side["kills"] += 1
             side["streak"] += 1
             side["headshots"] += fact.headshot
-            self._credit(per_kill, "Убийство в DM" if self.mode.kind == "deathmatch" else "Убийство")
+            self._gain_xp(self.mode.kind)
+            self._pay_levels()  # раундов тут нет, поэтому сразу
+            bonus = self.forge.bonus(fact.weapon)
+            self._train(fact.weapon, self.mode.kind)
+            if self.mode.kind == "workshop" and self.daily.applies(self.mode.map):
+                amount, reason, reached = self.daily.kill(per_kill)
+                self._credit(amount, reason)
+                if reached:
+                    self._outbox.append({"type": "notice", "title": "Забери награду: F8, «Кейсы»", "label": "Цель на день набрана", "icon": "briefcase"})
+                return
+            if self.mode.kind == "deathmatch":
+                eco = self._config.section("economy")
+                base = per_kill + eco["dm_weapons"].get(fact.weapon, 0) if per_kill else 0
+                self._dm_price = base * (1 + bonus)
+                extra = self._dm_price * eco["dm_headshot"] / 100 if fact.headshot else 0
+                name = WEAPONS.get(fact.weapon) if self._dm_price > per_kill else ""
+                # Половинка десятой округляется в пользу игрока: 1,5 с хедшотом даёт 2,3.
+                self._credit(self._dm_price + extra + 1e-6, ("Хедшот в DM" if extra else "Убийство в DM") + (f": {name}" if name else ""))
+            else:
+                self._credit(per_kill, "Убийство")
+        elif isinstance(fact, Headshot):
+            side["headshots"] += 1
+            if self.mode.kind == "deathmatch":
+                extra = self._dm_price * self._config.section("economy")["dm_headshot"] / 100
+                self._credit(money(self._dm_price + extra + 1e-6) - money(self._dm_price + 1e-6), "Хедшот в DM")
         elif isinstance(fact, Death):
             side["deaths"] += 1
             side["streak"] = 0
@@ -207,15 +257,37 @@ class Rules:
         if mission.progress >= mission.spec["target"]:
             self.mission = None
             self._count("missions")
-            self._outbox.append({"type": "mission", "state": "done", **mission.view()})
-            self._credit(mission.spec["reward"], f"Задание: {mission.spec['title']}")
+            card = {"type": "mission", "state": "done", **mission.view()}
+            self._outbox.append(card)
+            card["reward"] = self._credit(mission.spec["reward"], f"Задание: {mission.spec['title']}")
 
     def _end_mission(self) -> None:
         if self.mission:
             self._outbox.append({"type": "mission", "state": "failed", **self.mission.view()})
             self.mission = None
 
+    # ---------- уровень и прокачка ----------
+    def _gain_xp(self, kind: str) -> None:
+        self.levels.gain(self._config.section("levels")["xp"].get(kind, 0))
+
+    def _pay_levels(self) -> None:
+        for event in self.levels.settle():
+            self._outbox.append(event)
+            event["reward"] = self._credit(event["reward"], f"Уровень {event['level']}")
+
+    def _train(self, weapon: str, kind: str) -> None:
+        level = self.forge.kill(weapon, kind)
+        if level:
+            self._outbox.append({"type": "notice", "title": f"{WEAPONS[weapon]}: уровень {level}", "label": "Оружие прокачано", "icon": "crossed-pistols"})
+
+    def _forge_bonus(self, paid: float) -> None:
+        """Прокачка умножает награду за само убийство: базу, хедшот и надбавку за оружие."""
+        self._credit(paid * self._kill_bonus + 1e-6, "Прокачка оружия")
+
     def _on_kill(self, kill: Kill, eco: dict) -> None:
+        self._kill_bonus = self.forge.bonus(kill.weapon)
+        self._train(kill.weapon, "match")
+        self._gain_xp("match")
         self._credit(eco["kill"], "Убийство")
         self._count("kills")
         self.session["streak"] += 1
@@ -226,6 +298,7 @@ class Rules:
             self._credit(eco["headshot"], "Хедшот")
             self._count("headshots")
         self._credit(eco["weapons"].get(kill.weapon, 0), f"Оружие: {WEAPONS.get(kill.weapon, kill.weapon)}")
+        self._forge_bonus(eco["kill"] + eco["headshot"] * kill.headshot + eco["weapons"].get(kill.weapon, 0))
         if kill.weapon == "knife":
             self._count("knife_kills")
         elif kill.weapon == "taser":
@@ -292,13 +365,16 @@ class Rules:
                     "style": TIERS[index], "icon": grind.icon, "reward": rewards[index],
                 })
 
-    def _credit(self, amount: float, reason: str) -> None:
+    def _credit(self, amount: float, reason: str) -> int | float:
+        """Возвращает, сколько начислено вместе с прибавкой за уровень игрока."""
         amount = money(amount)
         if amount <= 0:
-            return
+            return 0
+        amount = self.levels.boosted(amount)
         balance = self.store.add_credits(amount, reason)
         self.session["credits"] = money(self.session["credits"] + amount)
         self._outbox.append({"type": "credit", "amount": amount, "reason": reason, "balance": balance})
+        return amount
 
     def _unlock_rare(self, achievement: str) -> None:
         cfg = self._config.section("achievements")
@@ -312,12 +388,14 @@ class Rules:
             })
 
     def _announce(self, card: dict) -> None:
-        self._outbox.append({"type": "achievement", **card})
-        self._credit(card["reward"], f"Достижение «{card['title']}»")
+        event = {"type": "achievement", **card}
+        self._outbox.append(event)
+        event["reward"] = self._credit(card["reward"], f"Достижение «{card['title']}»")
 
     def reset(self) -> None:
         self.store.reset()
         self.mission = None
+        self.profile.forget()
         self.new_session()
         self._start_round(RoundStart(0, self._multi))
 
@@ -326,6 +404,7 @@ class Rules:
         with self.store.lock:
             stats, unlocked = self.store.stats(), self.store.unlocked()
             session, mission = dict(self.session), self.mission
+            level = self.levels.view()
             sides, ban = {k: dict(v) for k, v in self.sides.items()}, self.ban()
             stats["credits"] = self.store.earned()
             stats["balance"], worn = self.store.shown_balance(), self._watch.worn
@@ -356,5 +435,5 @@ class Rules:
             "balance": stats.pop("balance", 0), "stats": stats, "session": session,
             "sides": sides, "ban": ban, "worn": WORN if worn else None,
             "grind": grind, "rare": rare, "nearest": nearest,
-            "mission": mission.view() if mission else None,
+            "mission": mission.view() if mission else None, "level": level,
         }

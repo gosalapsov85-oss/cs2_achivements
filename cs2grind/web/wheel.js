@@ -21,7 +21,7 @@ export function makeDisc(sectors, skin) {
   g.translate(c, c);
   let from = 0;
   for (const sector of sectors) {
-    const color = lotColor(sector.id, skin), a = from * TURN - Math.PI / 2, b = a + sector.share * TURN, neon = skin === "neon";
+    const color = sector.color || lotColor(sector.id, skin), a = from * TURN - Math.PI / 2, b = a + sector.share * TURN, neon = skin === "neon";
     from += sector.share;
     g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, radius, a, b); g.closePath();
     g.fillStyle = neon ? dark : color; g.fill();
@@ -89,6 +89,19 @@ export function sectorAt(sectors, pos) {
   return sectors.length - 1;
 }
 
+// Движение: та же формула, что в motion.py. Разгон и одно торможение до полной остановки.
+const WINDUP = 0.07;
+function roll(t, power) {
+  const whole = WINDUP / 2 + (1 - WINDUP) / (power + 1);
+  if (t < WINDUP) return t * t / (2 * WINDUP) / whole;
+  return (WINDUP / 2 + (1 - WINDUP) / (power + 1) * (1 - ((1 - t) / (1 - WINDUP)) ** (power + 1))) / whole;
+}
+export function travelled(t, turns, ease) {
+  if (ease.kind === "crawl") return turns * roll(t, 4.4);
+  return turns * roll(t, 2.5);
+}
+export const drawEase = (choice) => ({ kind: choice === "crawl" ? "crawl" : "smooth" });
+
 /** Крутит до конца. clock() — время сервера. Возвращает true, если досмотрели, а не опоздали. */
 export function playWheel(canvas, spin, clock, skin, onName) {
   const disc = makeDisc(spin.sectors, skin);
@@ -97,7 +110,7 @@ export function playWheel(canvas, spin, clock, skin, onName) {
     const frame = () => {
       if (stopped || !canvas.isConnected) { finish(false); return; }
       const t = reduced ? 1 : Math.min(1, Math.max(0, (clock() - spin.started) / spin.seconds));
-      const pos = spin.roll + spin.turns * (1 - t) ** 3.4;
+      const pos = spin.roll + spin.turns - travelled(t, spin.turns, spin.ease);
       const at = Math.floor(pos * PEGS), index = sectorAt(spin.sectors, pos);
       if (at !== peg) {
         if (peg !== null) { flick = 1; if (performance.now() - quiet > 45) { quiet = performance.now(); sound.tick(); } }
@@ -117,8 +130,10 @@ export function playWheel(canvas, spin, clock, skin, onName) {
 }
 
 export function verdict(spin) {
-  if (spin.winner) return { title: spin.winner, note: spin.mode === "classic" ? "Выпало" : "Победитель", big: true };
+  if (spin.mode === "bonus") return { title: spin.name, note: spin.label, big: true };
+  if (spin.winner) return { title: spin.winner, note: { classic: "Выпало", bracket: "Чемпион" }[spin.mode] || "Победитель", big: true };
   if (spin.result === "out") return { title: spin.name, note: `Выбывает. Осталось ${spin.left}`, big: false };
+  if (spin.result === "pass") return { title: spin.name, note: "Проходит дальше", big: false };
   return { title: spin.name, note: `Побед: ${spin.wins} из ${spin.goal}`, big: false };
 }
 export const clockText = (seconds) => {

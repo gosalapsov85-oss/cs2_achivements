@@ -9,11 +9,14 @@ import datetime as dt
 import math
 import secrets
 import time
+from typing import Callable
 
 from .config import Config
 from .money import floor_money, money, parse
-from .storage import NotEnoughCredits, Store
+from .motion import draw
+from .storage import STARTER_CASES, NotEnoughCredits, Store
 
+MAX_SHOWN = 0.95  # самый большой шанс апгрейда на экране
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
 MAX_OPEN = 5
 MAX_AMOUNT = 1_000_000_000
@@ -83,7 +86,6 @@ def pick(prizes: list[dict]) -> int:
 class Casino:
     def __init__(self, config: Config, store: Store):
         self._config, self._store = config, store
-        self._quick_until = 0.0
 
     @property
     def _min_stake(self) -> float:
@@ -111,7 +113,6 @@ class Casino:
         totals = self._store.drop_totals()
         return {
             "cases": self.cases(), "drops": self._store.drops(), "totals": totals,
-            "upgrade_margin": self._config.section("casino")["upgrade_margin"],
             "big_win": self._config.section("casino")["big_win"], "min_stake": self._min_stake, "bonus": self.bonus_state(),
         }
 
@@ -144,6 +145,23 @@ class Casino:
                 wins.append({"index": index, **prize})
             return {"price": price, "wins": wins, "balance": self._store.stat("balance")}
 
+    def open_free(self, name: str, claim: Callable[[str], None]) -> dict:
+        """Кейс с дневного колеса. claim списывает его в той же транзакции."""
+        with self._store.transaction():
+            claim(name)
+            case = next((c for c in self._store.cases() if c["name"] == name), None)
+            if not case:  # стартовый кейс удалили или переименовали: берём исходный
+                title, icon, margin, prizes = next((c for c in STARTER_CASES if c[0] == name), STARTER_CASES[0])
+                case = {"id": 0, "name": title, "icon": icon, "margin": margin,
+                        "prizes": [{"name": n, "value": v, "chance": c} for n, v, c in prizes]}
+            index = pick(case["prizes"])
+            prize, price = case["prizes"][index], case_price(case["prizes"], case["margin"])
+            if prize["value"]:
+                self._store.add_credits(prize["value"], f"Бесплатный кейс: {prize['name']}", "case")
+            self._store.add_drop(case["name"], prize["name"], 0, prize["value"])
+            return {"item": {**case, "price": price},
+                    "result": {"price": price, "free": True, "wins": [{"index": index, **prize}], "balance": self._store.stat("balance")}}
+
     def upgrade(self, stake: float, target: float, item_id: int | None = None) -> dict:
         """Ставка против суммы или против товара из магазина."""
         item = self._store.shop_item(item_id) if item_id is not None else None
@@ -154,13 +172,16 @@ class Casino:
         stake, target = self._stake(stake), parse(target, 0.1, MAX_AMOUNT)
         if target is None:
             raise CasinoError("Цель: нужно число больше нуля, не точнее 0,1")
-        chance = self.upgrade_chance(stake, target)
-        if not 0.0001 <= chance <= 0.9:
-            raise CasinoError("Шанс должен быть от 0,01% до 90%: измените ставку или цель")
+        shown, chance = stake / target, self.upgrade_chance(stake, target)
+        if not 0.0001 <= shown <= MAX_SHOWN:
+            raise CasinoError("Шанс должен быть от 0,01% до 95%: измените ставку или цель")
         with self._store.transaction():
             self._store.spend(stake, "Апгрейд", "upgrade")
             roll = secrets.randbelow(10**9) / 10**9
             won = roll < chance
+            # Маржа скрыта: зона на экране шире настоящей. Точку остановки растягиваем под неё, чтобы стрелка
+            # всегда вставала там, где и решил бросок: выигрыш в зоне, проигрыш за ней.
+            stop = roll / chance * shown if won else shown + (roll - chance) / (1 - chance) * (1 - shown)
             if won:
                 if item:
                     self._store.add_purchase({**item, "price": stake})
@@ -168,15 +189,15 @@ class Casino:
                     self._store.add_credits(target, "Апгрейд удался", "upgrade")
             prize = item["name"] if item else f"×{target / stake:.2f}".rstrip("0").rstrip(".")
             self._store.add_drop("Апгрейд", prize, stake, target if won else 0)
-            return {"won": won, "roll": roll, "chance": chance, "win": target if won else 0,
+            return {"won": won, "roll": stop, "chance": shown, "win": target if won else 0,
                     "balance": self._store.stat("balance")}
 
     def quick_upgrade(self) -> dict:
         """Апгрейд по клавише: ставка и множитель взяты из настроек, показывает его экран поверх игры."""
         cfg = self._config.section("quick")
         with self._store.lock:
-            if time.time() < self._quick_until:
-                raise CasinoError("Апгрейд ещё крутится")
+            if time.time() < self._store.stage_until:
+                raise CasinoError("Ещё крутится")
             balance = self._store.stat("balance")
             if cfg["stake_mode"] == "all":
                 stake = balance
@@ -185,12 +206,13 @@ class Casino:
             else:
                 stake = cfg["stake"]
             result = self.upgrade(stake, money(math.ceil(stake * cfg["factor"] * 10 - 1e-6) / 10))
-            self._quick_until = time.time() + cfg["seconds"] + 1
+            self._store.stage_until = time.time() + cfg["seconds"] + 1
             self._store.veil(result["win"], cfg["seconds"])
         return {**result, "id": secrets.token_hex(6), "stake": stake, "target": money(stake * cfg["factor"]),
-                "seconds": cfg["seconds"], "started": time.time()}
+                "seconds": cfg["seconds"], "started": time.time(), "ease": draw(self._config.section("stage")["finish"])}
 
     def upgrade_chance(self, stake: float, target: float) -> float:
+        """Настоящий шанс, с маржой. На экран уходит ставка / цель."""
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)
 
     # ---------- мины на C4 ----------

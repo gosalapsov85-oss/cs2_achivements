@@ -8,19 +8,25 @@ GSI — основной источник: он надёжно сообщает,
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .antifarm import is_farm_map
 from .config import Config
 from .events import (
-    Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp, Plant, RoundEnd, RoundStart, normalize_weapon,
+    Clutch, Death, Defuse, Fact, Headshot, Kill, MatchLoss, MatchMode, MatchWin, Mvp, Plant, RoundEnd, RoundStart, normalize_weapon,
 )
 from .logparser import LogAction, LogKill, LogStatus
 
+log = logging.getLogger(__name__)
+OFFICIAL = ("de_", "cs_", "ar_")  # так начинаются имена всех карт Valve
 COMPETITIVE = {"competitive", "scrimcomp2v2", "scrimcomp5v5"}
 CREDIT_TTL = 5.0          # сколько ждём строку лога для убийства, засчитанного по GSI
+BET_WINDOW = 5.0           # столько секунд после старта раунда ещё можно поставить
 ROUND_END_DELAY = 1.0     # даём логу дописать последние убийства раунда
+LOG_TRUST = 3             # столько раз подряд ждём молчащий лог, потом перестаём
+LATE_HEADSHOT = 1.0       # столько ждём счётчик хедшотов после убийства
 FIRE_WINDOW = 1.5         # выстрел считается причиной убийства
 HE_WINDOW = 3.0
 MOLOTOV_WINDOW = 10.0     # полёт плюс время горения
@@ -34,6 +40,11 @@ def _int(value: Any, default: int | None = None) -> int | None:
 
 def _dict(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _line(stats: dict) -> dict:
+    """Строка таблицы счёта."""
+    return {key: _int(stats.get(key), 0) for key in ("kills", "deaths", "assists", "mvps")}
 
 
 @dataclass
@@ -51,6 +62,7 @@ class _Own:
     assists: int
     mvps: int
     score: int
+    round_kills: int
     round_hs: int
     hp: int
     money: int | None
@@ -75,6 +87,7 @@ class Tracker:
         self._emit = emit
         self.log_online = False
         self.log_killfeed = False
+        self._log_trust = 0  # больше нуля: лог приносил убийства, строку есть смысл ждать
         self.name = ""
         self.steamid = ""
         self.map_name = ""
@@ -85,11 +98,19 @@ class Tracker:
         self._team = ""
         self._mode = ""
         self._sent_mode = None
+        self._logged = None
+        self._bot_kills = [0, 0]  # с начала карты: по табло и по счётчику раунда
         self._round_started_at = -1e9
         self._map_phase: str | None = None
         self._round_phase: str | None = None
         self._bomb: str | None = None
         self._scores = 0
+        self._alive: tuple[int, int] | None = None
+        self._score = {"CT": 0, "T": 0}
+        self._results: list[bool] = []            # чем кончились раунды при нас
+        self._mates: dict[str, dict] = {}         # steamid -> последняя увиденная статистика
+        self._table: dict = {"kills": 0, "deaths": 0, "assists": 0, "mvps": 0}
+        self._live_at = -1e9
         self._round = _Round()
         self._relation: dict[str, str] = {}   # ник -> ally/enemy
         self._pending: list[_PendingKill] = []
@@ -98,6 +119,7 @@ class Tracker:
         self._log_first = 0
         self._away = False                    # GSI показывает другого игрока
         self._gsi_first: list[float] = []     # засчитаны по GSI, ждут лог
+        self._body: list[float] = []          # из них без хедшота: он может прийти следом
         self._deferred: list[tuple[float, Callable[[], None]]] = []
         self._last_fire = ("", -1e9)
         self._he_at = self._molotov_at = self._c4_at = -1e9
@@ -110,7 +132,14 @@ class Tracker:
     def in_match(self) -> bool:
         return bool(self.map_name)
 
+    def _is_workshop(self) -> bool:
+        """CS2 может прислать и workshop/3070244462/aim_botz, и просто aim_botz."""
+        name = self.map_name.lower()
+        return bool(name) and ("workshop" in name or self._mode == "custom" or not name.startswith(OFFICIAL))
+
     def _active(self) -> bool:
+        if self._is_workshop():  # тренировочные карты держат бесконечную разминку
+            return True
         if self._map_phase == "warmup":
             return self._config.section("tracking")["count_warmup"]
         return self._map_phase is not None
@@ -119,7 +148,7 @@ class Tracker:
         farm = self._config.section("antifarm")
         if farm["enabled"] and is_farm_map(self.map_name, farm["maps"]):
             return "farm"
-        if "workshop" in self.map_name.lower():
+        if self._is_workshop():
             return "workshop"
         if self._is_round_mode():
             return "match"
@@ -129,11 +158,34 @@ class Tracker:
     def _is_round_mode(self) -> bool:
         return self._mode in self._config.section("tracking")["round_modes"]
 
+    def match_info(self, now: float) -> dict | None:
+        """Соревновательный матч глазами игрока. None, если его нет."""
+        if self._mode not in COMPETITIVE or not self._active() or not self._team or self._reward_kind() != "match":
+            return None
+        early = self._round_phase == "freezetime" or (
+            self._round_phase == "live" and now - self._live_at <= BET_WINDOW and not self._away
+            and self._own is not None and self._own.hp > 0 and not self._own.round_kills)
+        return {
+            "map": self.map_name.split("/")[-1], "us": self._score[self._team], "them": self._score["T" if self._team == "CT" else "CT"],
+            "me": {"name": self.name, **self._table}, "mates": list(self._mates.values()), "recent": list(self._results),
+            "goal": 9 if self._mode == "scrimcomp2v2" else 13,
+            "open": early and self._map_phase == "live",
+        }
+
+    def alive(self) -> tuple[int, int] | None:
+        """Живые с обеих сторон. CS2 присылает их только наблюдателю, игроку — никогда."""
+        return self._alive
+
     def tick(self, now: float) -> None:
         while self._pending and self._pending[0].due <= now:
             self._gsi_first.append(now)
-            self._emit_kill(self._pending.pop(0).kill, now)
+            kill = self._pending.pop(0).kill
+            self._log_trust -= self._log_trust > 0  # ждали строку лога и не дождались
+            if not kill.headshot:
+                self._body.append(now)
+            self._emit_kill(kill, now)
         self._gsi_first = [t for t in self._gsi_first if now - t < CREDIT_TTL]
+        self._body = [t for t in self._body if now - t < CREDIT_TTL]
         while self._deferred and self._deferred[0][0] <= now:
             self._deferred.pop(0)[1]()
 
@@ -166,8 +218,10 @@ class Tracker:
             self._reset_match()
             self.map_name = str(map_.get("name") or "?")
         self._scores = scores
+        self._score = {side: _int(_dict(map_.get(f"team_{side.lower()}")).get("score"), 0) for side in ("CT", "T")}
         self._mode = str(map_.get("mode") or "")
-        mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE, self._team_size() if self._is_round_mode() else 0)
+        mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE, self._team_size() if self._is_round_mode() else 0,
+                         self.map_name, self._mode)
         if mode != self._sent_mode:
             self._sent_mode = mode
             self._emit(mode)
@@ -177,6 +231,10 @@ class Tracker:
         # После смерти GSI присылает данные того, за кем наблюдаем. Чужое не засчитываем.
         is_own = bool(steamid) and player.get("steamid") == steamid
         first = self._map_phase is None
+        if (seen := (self.map_name, self._mode, phase, is_own)) != self._logged and is_own or self._logged is None:
+            self._logged = seen  # по этой строке в app.log видно, почему карта не оплачивается
+            log.info("Карта %s, режим %s, фаза %s, награды: %s, данные свои: %s", self.map_name, self._mode or "?", phase,
+                     mode.kind, "да" if is_own else "нет")
         # Статистика до смены фазы: убийство последнего раунда должно попасть в свой раунд.
         previous_phase, self._map_phase = self._map_phase, phase
         if is_own:
@@ -185,7 +243,18 @@ class Tracker:
             if player.get("team") in ("CT", "T"):
                 self._team = player["team"]
             self._update_own(player, now)
+        elif player.get("team") == self._team and player.get("steamid") and isinstance(player.get("match_stats"), dict):
+            # ПРИБЛИЖЕНИЕ: во время игры GSI отдаёт только свою статистику. Чужую видно, пока смотрим
+            # за тиммейтом после смерти, поэтому помним последнее, что увидели у каждого.
+            self._mates[str(player["steamid"])] = {"name": str(player.get("name") or "?"), **_line(player["match_stats"])}
         self._away = not is_own
+        sides = {"CT": [], "T": []}
+        for one in _dict(payload.get("allplayers")).values():
+            if isinstance(one, dict) and one.get("team") in sides:
+                sides[one["team"]].append((_int(_dict(one.get("state")).get("health"), 0) or 0) > 0)
+        ours = self._team or "CT"
+        theirs = "T" if ours == "CT" else "CT"
+        self._alive = (sum(sides[ours]), sum(sides[theirs])) if sides["CT"] and sides["T"] else None
 
         self._update_round(_dict(payload.get("round")), first, now)
         if phase == "gameover" and previous_phase not in (None, "gameover"):
@@ -193,7 +262,7 @@ class Tracker:
             t = _int(_dict(map_.get("team_t")).get("score"), 0)
             mine, other = (ct, t) if self._team == "CT" else (t, ct)
             if self._team and mine != other:
-                result = MatchWin() if mine > other else MatchLoss()
+                result = MatchWin(mine, other) if mine > other else MatchLoss(mine, other)
                 self._deferred.append((now + ROUND_END_DELAY, lambda: self._emit(result)))
         if previous_phase == "warmup" and phase != "warmup":
             self._start_round(now)
@@ -210,6 +279,7 @@ class Tracker:
             assists=_int(stats.get("assists"), 0),
             mvps=_int(stats.get("mvps"), 0),
             score=_int(stats.get("score"), 0),
+            round_kills=_int(state.get("round_kills"), 0),
             round_hs=_int(state.get("round_killhs"), 0),
             hp=_int(state.get("health"), 0),
             money=_int(state.get("money")),
@@ -222,6 +292,7 @@ class Tracker:
             seen_at=now,
         )
         prev, self._own = self._own, cur
+        self._table = _line(stats)
         if prev is None or prev.kills_are_per_round != per_round:
             # Первый пакет — точка отсчёта: сделанное до запуска не оплачиваем.
             self._emit(RoundStart(_int(state.get("round_kills"), 0), self._is_round_mode()))
@@ -229,6 +300,13 @@ class Tracker:
 
         shots = self._update_weapons(prev, cur, now)
         new_kills = cur.kills - prev.kills if cur.kills >= prev.kills else (cur.kills if per_round else 0)
+        if self._is_workshop() and not per_round:
+            # На тренировочной карте табло может стоять на месте, тогда выручает счётчик раунда.
+            # Берём тот, что ушёл дальше: одно убийство в обоих счётчиках дважды не засчитается.
+            before = max(self._bot_kills)
+            self._bot_kills[0] += new_kills
+            self._bot_kills[1] += cur.round_kills - prev.round_kills if cur.round_kills >= prev.round_kills else cur.round_kills
+            new_kills = max(self._bot_kills) - before
         new_hs = cur.round_hs - prev.round_hs if cur.round_hs >= prev.round_hs else cur.round_hs
         if self._active():
             self._add_gsi_kills(prev, cur, new_kills, new_hs, shots, now)
@@ -283,8 +361,14 @@ class Tracker:
             if headshots:  # счётчик хедшотов пришёл отдельным пакетом
                 for item in [p for p in self._pending if not p.kill.headshot][:headshots]:
                     item.kill.headshot = True
+                    headshots -= 1
+                body = [t for t in self._body if now - t <= LATE_HEADSHOT]
+                self._body = body[headshots:]
+                for _ in body[:headshots]:
+                    self._emit(Headshot())
             return
-        hold = cfg["kill_merge_ms"] / 1000 if self.log_online else 0
+        # Ждём лог, только если он действительно приносит убийства. Иначе кредиты появляются сразу.
+        hold = cfg["kill_merge_ms"] / 1000 if self.log_online and self._log_trust > 0 else 0
         for index in range(count):
             headshot = index < headshots
             if self._log_first:  # уже засчитано по логу
@@ -323,6 +407,8 @@ class Tracker:
         phase, bomb = round_.get("phase"), round_.get("bomb")
         old_phase, self._round_phase = self._round_phase, phase
         old_bomb, self._bomb = self._bomb, bomb
+        if phase == "live" and old_phase != "live" and not first:
+            self._live_at = now
         if first or not self._active():
             self._round.ended = phase == "over"
             return
@@ -355,6 +441,7 @@ class Tracker:
         self._emit(RoundStart(0, self._is_round_mode(), fresh=True))
 
     def _finish_round(self, won: bool, hp: int, ended_at: float) -> None:
+        self._results.append(won)
         self._emit(RoundEnd(won, hp))
         if won and self._is_round_mode():
             if self._round.deaths:
@@ -405,6 +492,7 @@ class Tracker:
             return
 
         self.log_killfeed = True
+        self._log_trust = LOG_TRUST
         self._round.deaths.append((
             event.attacker.name, event.attacker.team, event.victim.name, event.victim.team,
         ))
@@ -424,6 +512,9 @@ class Tracker:
             self._emit_kill(kill, now)
         elif self._gsi_first:  # лог опоздал, убийство уже засчитано
             self._gsi_first.pop(0)
+            if event.headshot and self._body:  # лог знает о хедшоте точно
+                self._body.pop(0)
+                self._emit(Headshot())
         else:
             self._log_first += 1
             if not event.rich:

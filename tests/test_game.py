@@ -169,8 +169,37 @@ def test_late_log_line_does_not_double_count():
     assert g.store.stat("kills") == 1
 
 
+def test_credits_do_not_wait_for_a_silent_log():
+    g = Game(log=True)
+    g.kill()
+    assert g.store.stat("kills") == 1  # сразу, без паузы
+    g.wait(3)
+    g.line(rich(attacker="Eve", victim="Joe"))  # лог заговорил: теперь его стоит ждать
+    for expected in (1, 2, 3):
+        g.kill()
+        assert g.store.stat("kills") == expected
+        g.wait(1)
+    g.kill()  # три раза промолчал — больше не ждём
+    assert g.store.stat("kills") == 5
+
+
+def test_headshot_counter_in_a_separate_packet():
+    g = Game()
+    g.kill()
+    g.state["round_killhs"] += 1
+    g.send()
+    assert g.store.stat("headshots") == 1 and g.store.stat("kills") == 1
+    g = Game(log=True)
+    g.kill()
+    g.line(rich(flags="headshot"))  # тот же хедшот из лога
+    g.state["round_killhs"] += 1
+    g.send()
+    assert g.store.stat("headshots") == 1 and g.store.stat("kills") == 1
+
+
 def test_log_flags_reach_achievements():
     g = Game(log=True)
+    g.line(rich(attacker="Eve", victim="Joe"))
     g.kill()
     g.line(rich(weapon="awp", flags="noscope throughsmoke attackerblind penetrated"))
     assert g.unlocked() == {"no_scope", "through_smoke", "blind_rage", "wallbang"}
@@ -401,7 +430,7 @@ def test_deathmatch_has_no_aces():
     g = Game(mode="deathmatch")
     for _ in range(6):
         g.kill(hs=1)
-    assert g.store.stat("aces") == g.store.stat("kills") == 0 and g.store.stat("balance") == 6
+    assert g.store.stat("aces") == g.store.stat("kills") == 0 and g.store.stat("balance") == 9  # 1 + половина за хедшот
     assert g.rules.sides["deathmatch"]["kills"] == 6 and not g.unlocked()
 
 
@@ -523,3 +552,40 @@ def test_disabled_achievement_is_not_given_but_stats_count():
         g.rules.handle(Kill("ak47", flags={"blind"}))
     assert not g.store.unlocked() and g.store.stat("aces") == 1
     assert not next(r for r in g.rules.snapshot()["rare"] if r["id"] == "blind_rage")["enabled"]
+
+
+@pytest.mark.parametrize("name, mode, phase", [
+    ("aim_botz", "casual", "live"), ("aim_botz", "custom", "warmup"), ("workshop/3070244462/aim_botz", "casual", "warmup"),
+    ("aim_botz", "deathmatch", "live"), ("de_training", "custom", "live"),
+])
+def test_training_maps_pay_for_every_kill(name, mode, phase):
+    g = Game(mode=mode)
+    g.p["map"].update(name=name, phase=phase)
+    g.send()
+    for _ in range(3):
+        g.kill()
+    g.wait()
+    assert g.store.stat("balance") == 0.3
+    assert g.rules.sides["workshop"]["kills"] == 3
+
+
+def test_frozen_scoreboard_on_a_training_map():
+    g = Game(mode="custom")
+    g.p["map"]["name"] = "aim_botz"
+    g.send()
+    for i in range(1, 4):  # растёт только счётчик раунда
+        g.state["round_kills"] = i
+        g.send()
+    g.stats["kills"] = 3  # табло догнало: второй раз не платим
+    g.send()
+    g.wait()
+    assert g.store.stat("balance") == 0.3
+
+
+def test_official_warmup_is_still_free():
+    g = Game()
+    g.p["map"]["phase"] = "warmup"
+    g.send()
+    g.kill()
+    g.wait()
+    assert g.store.stat("balance") == 0

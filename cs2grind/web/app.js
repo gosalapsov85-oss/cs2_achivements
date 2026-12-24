@@ -1,9 +1,14 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
+import { arsenalView } from "./arsenal.js";
 import { funEvent, funView } from "./fun.js";
+import { dailyView } from "./daily.js";
+import { betsEvent, betsView } from "./bets.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
+import { screenEvent, screenView } from "./screen.js";
 import { upgradeView } from "./upgrade.js";
+import { drawProfile, loadProfile, profileView } from "./profile.js";
 import { missionsView, reloadSettings, settings, settingsView } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,12 +24,11 @@ if (inGame) { // меню поверх CS2: фон прозрачный, скв�
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
 }
 if (obs) document.body.classList.add("obs");
-const STYLE = { bronze: "Бронза", silver: "Серебро", gold: "Золото", platinum: "Платина", diamond: "Алмаз",
+export const STYLE = { bronze: "Бронза", silver: "Серебро", gold: "Золото", platinum: "Платина", diamond: "Алмаз",
   common: "Обычное", rare: "Редкое", epic: "Эпическое", legendary: "Легендарное", mythic: "Мифическое" };
-const TIERS = ["bronze", "silver", "gold", "platinum", "diamond"];
 const SHOP_ICONS = ["shopping-bag", "gamepad", "headphones", "full-pizza", "beer-stein", "coffee-cup", "t-shirt", "ticket", "bed", "cut-diamond", "pistol-gun", "bowie-knife"];
 
-const app = {
+export const app = {
   state: await api("/api/state"),
   refresh,
   bigWin: () => settings.casino.big_win,
@@ -46,56 +50,9 @@ initCasino(app);
 $("wallet-icon").append(icon("two-coins"));
 $("balance").textContent = num(app.state.balance);
 $("debug-tab").hidden = !app.state.debug;
-
-// ---------- профиль ----------
-let historyRows = [];
-async function profileView(root) {
-  historyRows = await api("/api/history?limit=30");
-  drawProfile(root);
-}
-function historyItem(h) {
-  const date = new Date(h.ts * 1000);
-  const label = date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
-  return el("li", { className: h.amount < 0 ? "minus" : "" }, el("time", {}, label), el("span", {}, h.reason), el("b", {}, `${h.amount < 0 ? "−" : "+"}${num(Math.abs(h.amount))}`));
-}
-function drawProfile(root) {
-  const s = app.state, side = s.sides || {}, kd = (x) => ((x.kills || 0) / Math.max(x.deaths || 0, 1)).toFixed(2);
-  const status = [[s.status.gsi, "GSI на связи", "GSI: нет данных"], [s.status.log, "console.log найден", "console.log не найден"],
-    [s.status.killfeed, "Киллфид из лога", "Киллфид по GSI"]];
-  const mode = { match: "Полные награды", deathmatch: "DM: только за убийства", workshop: "Мастерская: 0,1 за убийство", other: "Режим без наград", farm: "Карта для накрутки: не считаем" }[s.status.rewards];
-  const table = [["Убийства", "kills"], ["Смерти", "deaths"], ["Хедшоты", "headshots"], ["Победы в матчах", "match_wins"], ["Победы в раундах", "round_wins"],
-    ["Эйсы", "aces"], ["Клатчи", "clutches"], ["MVP", "mvps"], ["Дефьюзы", "defuses"], ["Лучший стрик", "best_streak"], ["Задания", "missions"], ["Заработано", "credits"]];
-  const rare = s.rare.filter((r) => r.enabled), grind = s.grind.filter((g) => g.enabled);
-  root.replaceChildren(
-    el("div", { className: "hero" },
-      el("div", {}, el("h1", {}, s.status.player || "Профиль"),
-        el("ul", { className: "status" }, status.map(([on, yes, no]) => el("li", { className: on ? "on" : "" }, on ? yes : no)), mode && el("li", { className: "on" }, mode))),
-      el("dl", { className: "figures" }, [["K/D матчей", kd(s.session)], ["K/D в DM", kd(side.deathmatch || {})], side.workshop && ["K/D мастерской", kd(side.workshop)], ["Стрик", s.session.streak || 0], ["Побед подряд", s.stats.win_streak || 0]]
-        .filter(Boolean).map(([k, v]) => el("div", {}, el("dd", {}, v), el("dt", {}, k))))),
-    el("h2", {}, `Редкие достижения: ${rare.filter((r) => r.unlocked_at).length} из ${rare.length}`),
-    el("div", { className: "inventory" }, rare.map((r) => el("article", { className: `item${r.unlocked_at ? " owned" : ""}`, c: `var(--${r.rarity})`, title: r.note || r.description },
-      el("div", { className: "item-art" }, icon(r.icon)),
-      el("div", { className: "item-text" }, el("small", {}, STYLE[r.rarity]), el("strong", {}, r.title), el("p", {}, r.description),
-        el("span", {}, r.unlocked_at ? `Получено ${new Date(r.unlocked_at * 1000).toLocaleDateString("ru-RU")}` : `+${num(r.reward)}`))))),
-    el("div", { className: "split" },
-      el("div", {}, el("h2", {}, "Уровни"), el("div", { className: "ranks" }, grind.map((g) => el("div", { className: "rank", c: g.tier ? `var(--${TIERS[g.tier - 1]})` : "var(--muted)" },
-        icon(g.icon),
-        el("div", {}, el("div", { className: "rank-top" }, el("strong", {}, g.title), el("span", {}, `${g.unit}: ${num(g.value)} / ${num(g.target)}`)),
-          el("div", { className: "steps" }, TIERS.map((tier, i) => {
-            const fill = el("i");
-            fill.style.width = `${i < g.tier ? 100 : i === g.tier ? g.progress * 100 : 0}%`;
-            return el("div", { c: `var(--${tier})`, title: `${STYLE[tier]}: ${num(g.thresholds[i])}` }, fill);
-          }))))))),
-      el("div", {}, el("div", { className: "title-row" }, el("h2", {}, "Статистика"), confirmButton("Начать новую сессию", "Обнулить сессию?", () => api("/api/session/new", "POST").catch(fail), "quiet")), el("table", {}, el("thead", {}, el("tr", {}, el("th"), el("th", {}, "Матчи"), el("th", {}, "DM"), el("th", {}, "Всего"))),
-        el("tbody", {}, table.map(([label, key]) => el("tr", {}, el("td", {}, label), el("td", {}, num(s.session[key] || 0)), el("td", {}, ["kills", "deaths", "headshots"].includes(key) ? num(side.deathmatch?.[key] || 0) : ""), el("td", {}, ["kills", "deaths"].includes(key) ? "" : num(s.stats[key] || 0)))))),
-        el("h2", {}, "История"), historyRows.length ? el("ol", { className: "history" }, historyRows.map(historyItem))
-          : el("p", { className: "muted" }, "Появится после первого убийства в матче."),
-        historyRows.length && historyRows.length % 30 === 0 ? el("button", { onclick: async () => {
-          historyRows.push(...await api(`/api/history?limit=30&before=${historyRows.at(-1).id}`));
-          const scroll = scrollY; drawProfile(root); scrollTo(0, scroll);
-        } }, "Показать ещё") : null)));
-}
+$("version").textContent = `v${app.state.version}`;
+document.querySelectorAll("#tabs a").forEach((a) => a.prepend(icon(a.dataset.icon)));
+document.addEventListener("click", (event) => { if (event.target.closest("button, a, .switch")) sound.click(); }, true);
 
 // ---------- магазин ----------
 async function shopView(root) { drawShop(root, await api("/api/shop")); }
@@ -109,7 +66,7 @@ function drawShop(root, data) {
       const lacks = item.price - app.state.balance;
       const progress = el("i"); progress.style.width = `${Math.min(100, app.state.balance / item.price * 100)}%`;
       const buy = confirmButton(`Купить за ${num(item.price)}`, "Точно купить?", async () => {
-        if (await act(`/api/shop/${item.id}/buy`, "POST")) { sound.win(); toast(item.name, { label: "Куплено", art: item.icon }); refresh(); }
+        if (await act(`/api/shop/${item.id}/buy`, "POST")) { sound.buy(); toast(item.name, { label: "Куплено", art: item.icon }); refresh(); }
       }, "primary");
       return el("article", { className: "good" }, el("div", { className: "good-art" }, icon(item.icon)), el("strong", {}, item.name),
         lacks > 0 ? el("div", { className: "saving" }, el("div", { className: "bar" }, progress), el("small", {}, `Осталось накопить ${num(lacks)}`)) : buy,
@@ -165,14 +122,14 @@ function drawBan() {
 }
 
 // ---------- переходы и обновления ----------
-const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), mines: minesView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
+const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, arsenal: arsenalView, debug: debugView,
+  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, daily: dailyView, fun: funView, screen: screenView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
   current = VIEWS[name] ? name : "profile";
   document.querySelectorAll("#tabs a").forEach((a) => {
-    if (a.hash === `#${current}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.hash === `#${current === "daily" ? "cases" : current}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   // Свежий контейнер: медленный ответ прошлого раздела не перерисует новый.
   const page = el("div", { className: `page ${current}` });
@@ -196,9 +153,8 @@ function refresh() {
       drawBan();
       const page = view.firstChild;
       if (current === "profile") {
-        const latest = await api("/api/history?limit=30");
-        if (page !== view.firstChild) return;
-        if (latest[0]?.id !== historyRows[0]?.id || !latest.length) historyRows = latest;
+        await loadProfile();
+        if (page !== view.firstChild || page.contains(document.activeElement)) return; // не закрываем открытый список
         const scroll = scrollY; drawProfile(page); scrollTo(0, scroll);
       } else if (current === "missions" && !page.contains(document.activeElement)) missionsView(page, app.state);
     } catch { toast("Приложение не отвечает", { color: "var(--bad)", ms: 3000 }); }
@@ -211,15 +167,24 @@ source.onmessage = async (message) => {
   if (event.type === "achievement" && !inGame) toast(event.title, { text: event.description, color: `var(--${event.style})`, art: event.icon,
     label: `${STYLE[event.style]}${event.reward ? `, +${num(event.reward)}` : ""}` });
   if (event.type === "mission" && !inGame && event.state !== "failed") toast(event.title, { art: "on-target", label: event.state === "new" ? `Новое задание, ${event.scope_label}` : "Задание выполнено", text: `+${num(event.reward)}` });
+  if (event.type === "level" && !inGame) toast(`Уровень ${event.level}`, { label: event.boost ? `Заработок теперь +${event.boost}%` : `Новый уровень, +${num(event.reward)}`, text: event.card ? `Карточка: ${event.card.name} «${event.card.finish_name}»` : "", art: "laurels-trophy" });
   if (event.type === "notice" && !inGame) toast(event.title, { label: event.label, art: event.icon });
   if (event.type === "quick") { // исход покажет экран в игре; в браузере скажем о нём, когда докрутится
     const { won, win, stake, seconds } = event.spin;
     if (!inGame) setTimeout(() => toast(won ? `+${num(win)}` : `−${num(stake)}`, { label: won ? "Апгрейд удался" : "Апгрейд: мимо", art: "two-coins", color: won ? "var(--good)" : "var(--bad)" }), seconds * 1000);
     return;
   }
+  if (event.type === "bonus_spin") {
+    const { label, name, started, seconds } = event.spin;
+    if (!inGame) setTimeout(() => { toast(name, { label: `${label}: бесплатный прокрут`, art: "gift-trap", color: "var(--good)" }); refresh(); }, Math.max(0, started + seconds - event.now) * 1000);
+    betsEvent();
+    return;
+  }
+  if (event.type === "scene") { screenEvent(); return; }
+  if (event.type === "bet") betsEvent();
+  if (event.type === "chance") { betsEvent(); return; }
   if (event.type.startsWith("fun")) { funEvent(event); return; }
-  if (event.type === "config") { funEvent(event); }
-  if (event.type === "config") { await reloadSettings(); await reloadLook(); }
+  if (event.type === "config") { funEvent(event); await reloadSettings(); await reloadLook(); }
   else refresh();
 };
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 15000);

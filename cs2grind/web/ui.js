@@ -80,54 +80,40 @@ export function iconPicker(names, value) {
   return box;
 }
 
-// ---------- звук: всё синтезируется, файлов нет ----------
-export const audio = { on: true, volume: 0.6, ctx: null };
-function note(freq, start, length, { type = "sine", gain = 0.3, slide = 0 } = {}) {
-  if (!audio.on || !audio.volume) return;
-  audio.ctx ??= new AudioContext();
-  const { ctx } = audio, at = ctx.currentTime + start;
-  const osc = ctx.createOscillator(), amp = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, at);
-  if (slide) osc.frequency.exponentialRampToValueAtTime(slide, at + length);
-  amp.gain.setValueAtTime(0.0001, at);
-  amp.gain.exponentialRampToValueAtTime(gain * audio.volume, at + 0.006);
-  amp.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  osc.connect(amp).connect(ctx.destination);
-  osc.start(at);
-  osc.stop(at + length + 0.02);
+// ---------- звук: записи из sounds/, какая на какое действие — в настройках ----------
+export const audio = { on: true, volume: 0.6, chosen: {}, files: {}, ctx: null };
+const loaded = new Map();
+const context = () => { audio.ctx ??= new AudioContext(); if (audio.ctx.state === "suspended") audio.ctx.resume(); return audio.ctx; };
+function load(file) {
+  if (!loaded.has(file)) {
+    loaded.set(file, fetch(`/sounds/${file}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("Звук не найден"))))
+      .then((raw) => context().decodeAudioData(raw)).catch(() => { loaded.delete(file); return null; }));
+  }
+  return loaded.get(file);
 }
-function rumble(length) {
-  if (!audio.on || !audio.volume) return;
-  audio.ctx ??= new AudioContext();
-  const { ctx } = audio, buffer = ctx.createBuffer(1, ctx.sampleRate * length, ctx.sampleRate), data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2.5;
-  const source = ctx.createBufferSource(), low = ctx.createBiquadFilter(), amp = ctx.createGain();
+export const useFiles = (view) => { audio.files = Object.fromEntries([...view.groups.flatMap((g) => g.items), ...view.own].map((item) => [item.id, item.files])); };
+export function useSounds(chosen) { // выбранное загружаем заранее: щелчок не должен опоздать
+  audio.chosen = chosen;
+  for (const { file } of Object.values(chosen)) if (file) (audio.files[file] || [file]).forEach(load);
+}
+let preview = null;
+export async function playFile(sound, volume = 100, rate = 1, alone = false) {
+  if (!sound || !audio.volume) return;
+  const files = audio.files[sound] || [sound], asked = performance.now();
+  const buffer = await load(files[Math.floor(Math.random() * files.length)]);
+  if (!buffer || performance.now() - asked > (alone ? 5000 : 250)) return; // опоздавший звук хуже тишины
+  const ctx = context(), source = ctx.createBufferSource(), gain = ctx.createGain();
+  if (alone) { preview?.stop(); preview = source; }
   source.buffer = buffer;
-  low.type = "lowpass";
-  low.frequency.setValueAtTime(5000, ctx.currentTime);
-  low.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + length);
-  amp.gain.value = 0.9 * audio.volume;
-  source.connect(low).connect(amp).connect(ctx.destination);
+  source.playbackRate.value = rate;
+  gain.gain.value = audio.volume * volume / 100;
+  source.connect(gain).connect(ctx.destination);
   source.start();
 }
+const act = (action, rate) => { const item = audio.chosen[action]; if (audio.on && item) playFile(item.file, item.volume, rate); };
 export const sound = {
-  tick: () => note(1500, 0, 0.035, { type: "square", gain: 0.09, slide: 700 }),
-  start: () => { note(90, 0, 0.35, { type: "sawtooth", gain: 0.2, slide: 340 }); },
-  land: () => { note(170, 0, 0.3, { gain: 0.6, slide: 50 }); note(900, 0, 0.12, { type: "triangle" }); },
-  beep: (high) => note(high ? 2350 : 1950, 0, 0.07, { type: "square", gain: 0.12 }),
-  press: () => { note(420, 0, 0.05, { type: "square", gain: 0.12 }); },
-  safe: (step) => { note(620 * 1.09 ** step, 0, 0.16, { type: "triangle", gain: 0.4 }); note(930 * 1.09 ** step, 0.06, 0.22, { type: "triangle", gain: 0.3 }); },
-  heart: () => { note(62, 0, 0.14, { gain: 0.8 }); note(55, 0.16, 0.16, { gain: 0.6 }); },
-  defuse: () => [880, 1175, 1568].forEach((f, i) => note(f, i * 0.09, 0.3, { type: "square", gain: 0.12 })),
-  boom: () => { rumble(1.7); note(130, 0, 1.2, { gain: 0.9, slide: 28 }); note(60, 0.05, 1.5, { type: "sawtooth", gain: 0.3, slide: 24 }); },
-  lose: () => { note(240, 0.05, 0.3, { type: "triangle", slide: 120 }); },
-  win: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.08, 0.45, { type: "triangle" })),
-  big: () => {
-    [392, 523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * 0.1, 1.1, { type: "triangle", gain: 0.35 }));
-    [98, 131].forEach((f, i) => note(f, i * 0.3, 1.2, { type: "sawtooth", gain: 0.2 }));
-    for (let i = 0; i < 26; i++) note(1800 + Math.random() * 1800, 0.7 + i * 0.07, 0.12, { gain: 0.1 });
-  },
+  ...Object.fromEntries(["tick", "spin", "case", "land", "arm", "press", "beep", "heart", "defuse", "boom", "lose", "win", "jackpot", "buy", "time", "click"].map((name) => [name, () => act(name)])),
+  safe: (step) => act("safe", 1.05 ** (step - 1)), // каждая следующая кнопка чуть выше тоном
 };
 
 // ---------- частицы ----------

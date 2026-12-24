@@ -1,0 +1,880 @@
+[
+ {
+  "title": "Монеты и фишки",
+  "items": [
+   {
+    "id": "coins",
+    "name": "Горсть монет",
+    "files": [
+     "coins1",
+     "coins2"
+    ]
+   },
+   {
+    "id": "purse",
+    "name": "Монеты в кошель",
+    "files": [
+     "purse1",
+     "purse2",
+     "purse3",
+     "purse4"
+    ]
+   },
+   {
+    "id": "chip",
+    "name": "Фишка на стол",
+    "files": [
+     "chip1",
+     "chip2",
+     "chip3"
+    ]
+   },
+   {
+    "id": "chips",
+    "name": "Фишки стукнулись",
+    "files": [
+     "chips1",
+     "chips2",
+     "chips3",
+     "chips4"
+    ]
+   },
+   {
+    "id": "chipstack",
+    "name": "Стопка фишек",
+    "files": [
+     "chipstack1",
+     "chipstack2",
+     "chipstack3",
+     "chipstack4"
+    ]
+   },
+   {
+    "id": "chiphand",
+    "name": "Фишки в руке",
+    "files": [
+     "chiphand1",
+     "chiphand2",
+     "chiphand3"
+    ]
+   },
+   {
+    "id": "coinshake",
+    "name": "Мешок монет",
+    "files": [
+     "coinshake1",
+     "coinshake2"
+    ]
+   },
+   {
+    "id": "gem",
+    "name": "Камень в руке",
+    "files": [
+     "gem1",
+     "gem2",
+     "gem3",
+     "gem4"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Карты и кости",
+  "items": [
+   {
+    "id": "card",
+    "name": "Карта легла",
+    "files": [
+     "card1",
+     "card2",
+     "card3"
+    ]
+   },
+   {
+    "id": "cardslide",
+    "name": "Карта по сукну",
+    "files": [
+     "cardslide1",
+     "cardslide2",
+     "cardslide3",
+     "cardslide4"
+    ]
+   },
+   {
+    "id": "shuffle",
+    "name": "Тасовка колоды",
+    "files": [
+     "shuffle"
+    ]
+   },
+   {
+    "id": "fan",
+    "name": "Веер карт",
+    "files": [
+     "fan1",
+     "fan2"
+    ]
+   },
+   {
+    "id": "pack",
+    "name": "Вскрыли колоду",
+    "files": [
+     "pack1",
+     "pack2"
+    ]
+   },
+   {
+    "id": "dice",
+    "name": "Бросок костей",
+    "files": [
+     "dice1",
+     "dice2",
+     "dice3"
+    ]
+   },
+   {
+    "id": "dieshake",
+    "name": "Кости в ладони",
+    "files": [
+     "dieshake1",
+     "dieshake2"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Металл и оружие",
+  "items": [
+   {
+    "id": "latch",
+    "name": "Затвор",
+    "files": [
+     "latch"
+    ]
+   },
+   {
+    "id": "bolt",
+    "name": "Щелчок металла",
+    "files": [
+     "bolt"
+    ]
+   },
+   {
+    "id": "draw",
+    "name": "Достали нож",
+    "files": [
+     "draw1",
+     "draw2",
+     "draw3"
+    ]
+   },
+   {
+    "id": "slice",
+    "name": "Удар ножом",
+    "files": [
+     "slice1",
+     "slice2"
+    ]
+   },
+   {
+    "id": "unsheath",
+    "name": "Нож из ножен",
+    "files": [
+     "unsheath1",
+     "unsheath2"
+    ]
+   },
+   {
+    "id": "sword",
+    "name": "Клинок",
+    "files": [
+     "sword"
+    ]
+   },
+   {
+    "id": "shot",
+    "name": "Выстрел",
+    "files": [
+     "shot1",
+     "shot2",
+     "shot3"
+    ]
+   },
+   {
+    "id": "cannon",
+    "name": "Пушка",
+    "files": [
+     "cannon1",
+     "cannon2",
+     "cannon3"
+    ]
+   },
+   {
+    "id": "anvil",
+    "name": "Наковальня",
+    "files": [
+     "anvil"
+    ]
+   },
+   {
+    "id": "chain",
+    "name": "Цепь",
+    "files": [
+     "chain1",
+     "chain2",
+     "chain3"
+    ]
+   },
+   {
+    "id": "chaindrop",
+    "name": "Цепь упала",
+    "files": [
+     "chaindrop"
+    ]
+   },
+   {
+    "id": "shells",
+    "name": "Железо посыпалось",
+    "files": [
+     "shells1",
+     "shells2",
+     "shells3"
+    ]
+   },
+   {
+    "id": "plate",
+    "name": "Попадание в броню",
+    "files": [
+     "plate1",
+     "plate2",
+     "plate3"
+    ]
+   },
+   {
+    "id": "dink",
+    "name": "Звонкий металл",
+    "files": [
+     "dink1",
+     "dink2",
+     "dink3",
+     "dink4"
+    ]
+   },
+   {
+    "id": "tin",
+    "name": "Консервная банка",
+    "files": [
+     "tin1",
+     "tin2"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Удары",
+  "items": [
+   {
+    "id": "punch",
+    "name": "Удар",
+    "files": [
+     "punch1",
+     "punch2",
+     "punch3",
+     "punch4"
+    ]
+   },
+   {
+    "id": "body",
+    "name": "Глухой удар",
+    "files": [
+     "body1",
+     "body2"
+    ]
+   },
+   {
+    "id": "wood",
+    "name": "По дереву",
+    "files": [
+     "wood1",
+     "wood2"
+    ]
+   },
+   {
+    "id": "mining",
+    "name": "Кирка",
+    "files": [
+     "mining1",
+     "mining2"
+    ]
+   },
+   {
+    "id": "drum",
+    "name": "Барабан",
+    "files": [
+     "drum1",
+     "drum2"
+    ]
+   },
+   {
+    "id": "timpani",
+    "name": "Литавра",
+    "files": [
+     "timpani"
+    ]
+   },
+   {
+    "id": "crash",
+    "name": "Тарелка",
+    "files": [
+     "crash"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Звон и стекло",
+  "items": [
+   {
+    "id": "bell",
+    "name": "Колокол",
+    "files": [
+     "bell1",
+     "bell2",
+     "bell3",
+     "bell4"
+    ]
+   },
+   {
+    "id": "handbell",
+    "name": "Колокольчик",
+    "files": [
+     "handbell1",
+     "handbell2",
+     "handbell3"
+    ]
+   },
+   {
+    "id": "gong",
+    "name": "Гонг",
+    "files": [
+     "gong1",
+     "gong2"
+    ]
+   },
+   {
+    "id": "toaster",
+    "name": "Тостер",
+    "files": [
+     "toaster1",
+     "toaster2"
+    ]
+   },
+   {
+    "id": "ting",
+    "name": "Ложка о бокал",
+    "files": [
+     "ting1",
+     "ting2",
+     "ting3"
+    ]
+   },
+   {
+    "id": "bowl",
+    "name": "Керамическая чаша",
+    "files": [
+     "bowl1",
+     "bowl2"
+    ]
+   },
+   {
+    "id": "glass",
+    "name": "Стекло",
+    "files": [
+     "glass1",
+     "glass2",
+     "glass3"
+    ]
+   },
+   {
+    "id": "shatter",
+    "name": "Стекло вдребезги",
+    "files": [
+     "shatter1",
+     "shatter2",
+     "shatter3"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Щелчки",
+  "items": [
+   {
+    "id": "wheel",
+    "name": "Трещотка",
+    "files": [
+     "wheel1",
+     "wheel2"
+    ]
+   },
+   {
+    "id": "switch",
+    "name": "Тумблер",
+    "files": [
+     "switch1",
+     "switch2"
+    ]
+   },
+   {
+    "id": "click",
+    "name": "Кнопка",
+    "files": [
+     "click1",
+     "click2",
+     "click3"
+    ]
+   },
+   {
+    "id": "mouse",
+    "name": "Мышка",
+    "files": [
+     "mouse"
+    ]
+   },
+   {
+    "id": "tap",
+    "name": "Стук по дереву",
+    "files": [
+     "tap1",
+     "tap2",
+     "tap3"
+    ]
+   },
+   {
+    "id": "tick",
+    "name": "Лёгкий тик",
+    "files": [
+     "tick1",
+     "tick2",
+     "tick3"
+    ]
+   },
+   {
+    "id": "button",
+    "name": "Кнопка с ходом",
+    "files": [
+     "button1",
+     "button2"
+    ]
+   },
+   {
+    "id": "pen",
+    "name": "Карандаш",
+    "files": [
+     "pen1",
+     "pen2"
+    ]
+   },
+   {
+    "id": "keys",
+    "name": "Связка ключей",
+    "files": [
+     "keys1",
+     "keys2",
+     "keys3"
+    ]
+   },
+   {
+    "id": "lock",
+    "name": "Замок открылся",
+    "files": [
+     "lock"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Кейс и движение",
+  "items": [
+   {
+    "id": "crate",
+    "name": "Крышка ящика",
+    "files": [
+     "crate"
+    ]
+   },
+   {
+    "id": "door",
+    "name": "Дверь",
+    "files": [
+     "door1",
+     "door2"
+    ]
+   },
+   {
+    "id": "slam",
+    "name": "Хлопок дверью",
+    "files": [
+     "slam1",
+     "slam2"
+    ]
+   },
+   {
+    "id": "caster",
+    "name": "Ролики",
+    "files": [
+     "caster1",
+     "caster2"
+    ]
+   },
+   {
+    "id": "swish",
+    "name": "Взмах",
+    "files": [
+     "swish1",
+     "swish2"
+    ]
+   },
+   {
+    "id": "spring",
+    "name": "Пружина",
+    "files": [
+     "spring1",
+     "spring2",
+     "spring3"
+    ]
+   },
+   {
+    "id": "book",
+    "name": "Страница",
+    "files": [
+     "book1",
+     "book2"
+    ]
+   },
+   {
+    "id": "cloth",
+    "name": "Рюкзак",
+    "files": [
+     "cloth1",
+     "cloth2"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Взрывы",
+  "items": [
+   {
+    "id": "boom",
+    "name": "Взрыв",
+    "files": [
+     "boom1",
+     "boom2"
+    ]
+   },
+   {
+    "id": "rocket",
+    "name": "Ракета",
+    "files": [
+     "rocket"
+    ]
+   },
+   {
+    "id": "bang",
+    "name": "Хлопок",
+    "files": [
+     "bang1",
+     "bang2",
+     "bang3",
+     "bang4"
+    ]
+   },
+   {
+    "id": "firework",
+    "name": "Салют",
+    "files": [
+     "firework1",
+     "firework2",
+     "firework3"
+    ]
+   },
+   {
+    "id": "thunder",
+    "name": "Гром",
+    "files": [
+     "thunder"
+    ]
+   },
+   {
+    "id": "rock",
+    "name": "Камни посыпались",
+    "files": [
+     "rock1",
+     "rock2"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Музыка: стальной барабан",
+  "items": [
+   {
+    "id": "steel",
+    "name": "Стальной барабан",
+    "files": [
+     "steel1",
+     "steel2",
+     "steel3",
+     "steel4",
+     "steel5",
+     "steel6",
+     "steel7",
+     "steel8"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Музыка: струны",
+  "items": [
+   {
+    "id": "pizzi",
+    "name": "Пиццикато",
+    "files": [
+     "pizzi1",
+     "pizzi2",
+     "pizzi3",
+     "pizzi4",
+     "pizzi5",
+     "pizzi6",
+     "pizzi7",
+     "pizzi8"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Музыка: саксофон",
+  "items": [
+   {
+    "id": "sax",
+    "name": "Саксофон",
+    "files": [
+     "sax1",
+     "sax2",
+     "sax3",
+     "sax4",
+     "sax5",
+     "sax6",
+     "sax7",
+     "sax8"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Музыка: оркестровый удар",
+  "items": [
+   {
+    "id": "hit",
+    "name": "Удар оркестра",
+    "files": [
+     "hit1",
+     "hit2",
+     "hit3",
+     "hit4",
+     "hit5",
+     "hit6"
+    ]
+   },
+   {
+    "id": "fanfare",
+    "name": "Фанфары",
+    "files": [
+     "fanfare"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Голос",
+  "items": [
+   {
+    "id": "say_planted",
+    "name": "«Bomb planted»",
+    "files": [
+     "say_planted"
+    ]
+   },
+   {
+    "id": "say_defused",
+    "name": "«Bomb defused»",
+    "files": [
+     "say_defused"
+    ]
+   },
+   {
+    "id": "say_go",
+    "name": "«Go go go»",
+    "files": [
+     "say_go"
+    ]
+   },
+   {
+    "id": "say_fire",
+    "name": "«Fire in the hole»",
+    "files": [
+     "say_fire"
+    ]
+   },
+   {
+    "id": "say_target",
+    "name": "«Target destroyed»",
+    "files": [
+     "say_target"
+    ]
+   },
+   {
+    "id": "say_done",
+    "name": "«Mission completed»",
+    "files": [
+     "say_done"
+    ]
+   },
+   {
+    "id": "say_done_f",
+    "name": "«Mission completed», женский",
+    "files": [
+     "say_done_f"
+    ]
+   },
+   {
+    "id": "say_congrats",
+    "name": "«Congratulations»",
+    "files": [
+     "say_congrats"
+    ]
+   },
+   {
+    "id": "say_congrats_f",
+    "name": "«Congratulations», женский",
+    "files": [
+     "say_congrats_f"
+    ]
+   },
+   {
+    "id": "say_level",
+    "name": "«Level up»",
+    "files": [
+     "say_level"
+    ]
+   },
+   {
+    "id": "say_win",
+    "name": "«You win»",
+    "files": [
+     "say_win"
+    ]
+   },
+   {
+    "id": "say_lose",
+    "name": "«You lose»",
+    "files": [
+     "say_lose"
+    ]
+   },
+   {
+    "id": "say_loser",
+    "name": "«Loser»",
+    "files": [
+     "say_loser"
+    ]
+   },
+   {
+    "id": "say_flawless",
+    "name": "«Flawless victory»",
+    "files": [
+     "say_flawless"
+    ]
+   },
+   {
+    "id": "say_multi",
+    "name": "«Multi kill»",
+    "files": [
+     "say_multi"
+    ]
+   },
+   {
+    "id": "say_combo",
+    "name": "«Combo»",
+    "files": [
+     "say_combo"
+    ]
+   },
+   {
+    "id": "say_sudden",
+    "name": "«Sudden death»",
+    "files": [
+     "say_sudden"
+    ]
+   },
+   {
+    "id": "say_fight",
+    "name": "«Fight»",
+    "files": [
+     "say_fight"
+    ]
+   },
+   {
+    "id": "say_over",
+    "name": "«Game over»",
+    "files": [
+     "say_over"
+    ]
+   },
+   {
+    "id": "say_wrong",
+    "name": "«Wrong»",
+    "files": [
+     "say_wrong"
+    ]
+   },
+   {
+    "id": "say_diamond",
+    "name": "«Diamond»",
+    "files": [
+     "say_diamond"
+    ]
+   },
+   {
+    "id": "say_gold",
+    "name": "«Gold»",
+    "files": [
+     "say_gold"
+    ]
+   },
+   {
+    "id": "say_yeehaa",
+    "name": "«Yeehaa!»",
+    "files": [
+     "say_yeehaa"
+    ]
+   },
+   {
+    "id": "say_boo",
+    "name": "Бууу",
+    "files": [
+     "say_boo"
+    ]
+   },
+   {
+    "id": "say_laugh",
+    "name": "Смех",
+    "files": [
+     "say_laugh"
+    ]
+   }
+  ]
+ }
+]

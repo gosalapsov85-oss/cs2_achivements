@@ -1,5 +1,6 @@
 // Кейсы. Исход уже решён сервером, здесь только показ.
 import { api, burst, coinRain, confirmButton, countUp, el, fail, fill, icon, iconPicker, num, reduced, sound, wait } from "./ui.js";
+import { dailyCard } from "./daily.js";
 
 const CASE_ICONS = ["ammo-box", "briefcase", "cargo-crate", "strongbox", "locked-chest", "gift-trap"];
 const TILE = 156, WINNER = 54, TILES = 62;
@@ -10,8 +11,29 @@ export const initCasino = (host) => { app = host; };
 // Цвет показывает окупаемость приза: золото от ×20, серый — меньше половины цены.
 const GRADES = [[20, "#ffcf3f", "cut-diamond"], [5, "#f0484f", "gold-bar"], [2, "#e044d6", "coins-pile"],
   [1, "#9a5bff", "cash"], [0.5, "#4f7bff", "two-coins"], [0, "#8fa0b5", "coins"]];
-const grade = (value, price) => GRADES.find(([min]) => value / price >= min);
+const grade = (value, price) => GRADES.find(([min]) => value / price >= min) || GRADES.at(-1); // бесплатный пустой приз: 0 / 0
 const best = (item) => Math.max(...item.prizes.map((p) => p.value));
+
+// Ящик с крышкой, замками и эмблемой. Цвет говорит, насколько крупный в нём приз.
+export function crateArt(name, color) {
+  const box = el("div", { className: "crate-art", c: color });
+  box.innerHTML = `<svg viewBox="0 0 240 180" aria-hidden="true">
+    <path class="floor" d="M22 164h196l14 12H8z"/>
+    <path class="lid" d="M40 18h160l22 34H18z"/><path class="lid-edge" d="M40 18h160l3 5H37z"/><path class="rib" d="M66 18h12l-8 34H54zM162 18h12l12 34h-16z"/>
+    <path class="gap" d="M18 52h204v7H18z"/>
+    <path class="body" d="M18 59h204v96l-9 11H27l-9-11z"/><path class="stripe" d="M18 84h204v52H18z"/>
+    <path class="rib" d="M44 59h18v107H44zM178 59h18v107h-18z"/><path class="shade" d="M18 146h204v9l-9 11H27l-9-11z"/>
+    <path class="lock" d="M80 46h22v24H80zM138 46h22v24h-22z"/><path class="lock-in" d="M85 57h12v8H85zM143 57h12v8h-12z"/>
+    <circle class="plate" cx="120" cy="110" r="37"/></svg>`;
+  box.append(icon(name));
+  return box;
+}
+// Полоса под кейсом: какая доля открытий даёт какой цвет.
+const odds = (item) => el("div", { className: "odds", "aria-hidden": "true" }, [...item.prizes].sort((a, b) => a.value - b.value).map((p) => {
+  const part = el("i", { c: grade(p.value, item.price)[1], title: `${p.name}: ${pct(p.chance)}` });
+  part.style.flexGrow = Math.max(p.chance, 2);
+  return part;
+}));
 
 function prizeTile(prize, price, extra = null) {
   const [, color, art] = grade(prize.value, price);
@@ -21,7 +43,8 @@ function prizeTile(prize, price, extra = null) {
 export const pct = (n) => `${Number(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}%`;
 
 export async function casesView(root, id) {
-  casino.data = await api("/api/casino");
+  let goal;
+  [casino.data, goal] = await Promise.all([api("/api/casino"), api("/api/daily")]);
   if (id === "new") return editor(root, null);
   const [key, mode] = (id || "").split("-");
   const chosen = casino.data.cases.find((c) => c.id === Number(key));
@@ -42,11 +65,12 @@ export async function casesView(root, id) {
           return amount;
         } catch (error) { fail(error); }
       } }, `Забрать бонус дня: ${num(bonus.amount)}`)),
+    dailyCard(goal),
     el("div", { className: "crates" },
       casino.data.cases.map((c) => {
         const [, color] = grade(best(c), c.price);
-        return el("a", { className: "crate", href: `#cases/${c.id}`, c: color }, icon(c.icon), el("strong", {}, c.name),
-          el("span", { className: "price" }, icon("two-coins"), num(c.price)), el("small", {}, `до ${num(best(c))}`));
+        return el("a", { className: "crate", href: `#cases/${c.id}`, c: color }, crateArt(c.icon, color), el("strong", {}, c.name),
+          el("div", { className: "crate-line" }, el("span", { className: "price" }, icon("two-coins"), num(c.price)), el("small", {}, `до ${num(best(c))}`)), odds(c));
       }),
       el("a", { className: "crate add", href: "#cases/new" }, el("strong", {}, "Собрать свой кейс"), el("small", {}, "Призы, шансы и маржа"))),
     totals.count ? el("dl", { className: "totals" },
@@ -59,7 +83,7 @@ export async function casesView(root, id) {
 function caseView(root, item) {
   let count = 1;
   const [, color] = grade(best(item), item.price);
-  const stage = el("div", { className: "stage", c: color }, el("div", { className: "stage-idle" }, icon(item.icon)));
+  const stage = el("div", { className: "stage", c: color }, el("div", { className: "stage-idle" }, crateArt(item.icon, color)));
   const open = el("button", { className: "primary big" });
   const label = () => { open.replaceChildren(count > 1 ? `Открыть ${count} за ${num(item.price * count)}` : `Открыть за ${num(item.price)}`); };
   const counts = el("div", { className: "chips", role: "group", "aria-label": "Сколько кейсов открыть" }, [1, 2, 3, 4, 5].map((n) =>
@@ -104,7 +128,7 @@ function randomPrize(prizes) {
   return prizes.find((p) => (roll -= p.chance) < 0) || prizes[0];
 }
 
-async function spin(stage, item, result, hurry) {
+export async function spin(stage, item, result, hurry) {
   const many = result.wins.length;
   const reels = result.wins.map((win) => {
     const strip = el("div", { className: "strip" }, Array.from({ length: TILES }, (_, i) =>
@@ -113,11 +137,11 @@ async function spin(stage, item, result, hurry) {
   });
   stage.className = `stage spinning${many > 1 ? " many" : ""}`;
   stage.replaceChildren(...reels.map((r) => r.node));
-  sound.start();
+  sound.case();
   await Promise.all(reels.map((reel, i) => roll(reel, 6200 + i * 650, hurry)));
   await wait(reduced || hurry.now ? 0 : 450);
 
-  const total = result.wins.reduce((sum, w) => sum + w.value, 0), cost = result.price * many;
+  const total = result.wins.reduce((sum, w) => sum + w.value, 0), cost = result.free ? 0 : result.price * many;
   const top = result.wins.reduce((a, b) => (a.value >= b.value ? a : b));
   const [, color, art] = grade(top.value, result.price);
   const ratio = top.value / result.price;
@@ -125,7 +149,7 @@ async function spin(stage, item, result, hurry) {
   const reveal = el("div", { className: `reveal${total >= cost ? " plus" : ""}`, c: color },
     total >= cost && el("i", { className: "rays" }), icon(art, "icon art"),
     el("div", {}, el("span", {}, many > 1 ? `Лучшее: ${top.name}` : top.name), amount,
-      el("small", {}, total >= cost ? `В плюсе на ${num(total - cost)}` : `В минусе на ${num(cost - total)}`)));
+      el("small", {}, result.free ? "Бесплатный кейс" : total >= cost ? `В плюсе на ${num(total - cost)}` : `В минусе на ${num(cost - total)}`)));
   stage.append(reveal);
   countUp(amount, total);
   const box = stage.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
@@ -178,7 +202,7 @@ export async function bigWin(total, ratio, color, from = "цены кейса") 
   document.body.append(layer);
   if (!reduced) document.getElementById("view").animate(
     Array.from({ length: 10 }, () => ({ transform: `translate(${(Math.random() - 0.5) * 18}px, ${(Math.random() - 0.5) * 18}px)` })), { duration: 500 });
-  sound.big();
+  sound.jackpot();
   coinRain();
   burst(innerWidth / 2, innerHeight / 2, [color, "#ffcf3f", "#ffffff"], 180, 20);
   countUp(amount, total, 1900);

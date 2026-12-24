@@ -11,10 +11,12 @@ from typing import Any
 
 FONTS = {
     "narrow": "Sofia узкий", "sofia": "Sofia", "tektur": "Tektur", "pixel": "Пиксельный", "mono": "Моноширинный",
-    "russo": "Russo One", "wide": "Unbounded", "system": "Системный",
+    "russo": "Russo One", "wide": "Unbounded", "dela": "Dela Gothic", "yeseva": "Yeseva One",
+    "block": "Rubik Mono", "jost": "Jost", "system": "Системный",
 }
 SHAPES = {"slanted": "Косая", "cut": "Срезанные углы", "round": "Скруглённая", "square": "Прямая"}
 PATTERNS = {"none": "Без узора", "scan": "Строки экрана", "dots": "Точки", "diagonal": "Диагональ", "grid": "Сетка"}
+MENU_PATTERNS = {**PATTERNS, "rays": "Лучи", "checks": "Шахматка", "waves": "Слои", "cross": "Кресты", "carbon": "Карбон", "hazard": "Опасная зона"}
 BLOCKS = {
     "balance": "Баланс", "kd": "K/D за сессию", "hs": "Хедшоты, %", "streak": "Стрик", "earned": "Заработано за сессию",
     "wins": "Победы подряд", "mission": "Текущее задание", "progress": "Ближайшее достижение", "clock": "Часы",
@@ -132,27 +134,30 @@ SCHEMA: dict[str, list[tuple[str, list[dict]]]] = {
     ],
     "menu": [
         ("Раскладка", [
-            _choice("nav", "Разделы", "top", {"top": "Сверху", "side": "Слева", "bottom": "Снизу"}),
+            _choice("nav", "Разделы", "side", {"side": "Слева", "rail": "Слева узко", "top": "Сверху", "bottom": "Снизу"}),
             _range("width", "Ширина страницы", 1240, 800, 1920, 20, "px"),
             _range("zoom", "Масштаб", 100, 70, 150, 5, "%"),
             _range("shade", "Затемнение игры за меню", 62, 0, 95, 1, "%"),
-            _choice("tiles", "Плитки", "flat", {"flat": "Плоские", "outline": "Контуром", "bevel": "Объёмные, как в 1.6"}),
+            _choice("tiles", "Плитки", "flat", {"flat": "Плоские", "outline": "Контуром", "bevel": "Объёмные, как в 1.6",
+                                                   "hard": "С жёсткой тенью", "cut": "Срезанный угол", "glow": "Светящийся край"}),
             _range("radius", "Скругление", 5, 0, 26, 1, "px"),
         ]),
         ("Цвета", [
             _color("accent", "Акцент", "#ffb224"),
             _color("bg", "Фон", "#171c25"),
+            _color("bg2", "Фон внизу (градиент)", "#171c25"),
             _color("top", "Полоса разделов", "#10141b"),
             _color("panel", "Блоки", "#212936"),
             _color("raised", "Кнопки", "#2c3647"),
             _color("line", "Линии", "#364257"),
             _color("text", "Текст", "#f2f1ec"),
             _color("muted", "Второстепенный текст", "#9fabbd"),
-            _choice("pattern", "Узор на фоне", "none", PATTERNS),
+            _choice("pattern", "Узор на фоне", "none", MENU_PATTERNS),
         ]),
         ("Текст и эффекты", [
             _choice("font", "Шрифт заголовков", "narrow", FONTS),
             _choice("font_small", "Основной шрифт", "sofia", FONTS),
+            _choice("title", "Заголовок страницы", "plain", {"plain": "Простой", "slab": "На плашке", "line": "С чертой", "ghost": "Контуром", "center": "По центру"}),
             _toggle("upper", "Заголовки заглавными", False),
             _range("glow", "Свечение кейсов", 100, 0, 200, 10, "%"),
             _range("effects", "Монеты и искры", 100, 0, 300, 10, "%"),
@@ -263,6 +268,115 @@ PRESETS: dict[str, tuple[str, str, dict]] = {
                      muted="#a5a9af", glow=0, effects=40),
     }),
 }
+
+def _theme(name: str, note: str, colors: str, fonts: str, hud: dict, cards: dict, menu: dict) -> tuple[str, str, dict]:
+    """Интерфейс из одной палитры. colors: акцент, фон, фон внизу, полоса разделов, блоки, кнопки, линии, текст, второй текст."""
+    accent, bg, bg2, top, panel, raised, line, text, muted = (f"#{c}" for c in colors.split())
+    big, small = fonts.split()
+    light = int(panel[1:3], 16) * 0.3 + int(panel[3:5], 16) * 0.59 + int(panel[5:7], 16) * 0.11 > 125
+    money = dict(good="#1b7a3d", bad="#b3261e") if light else {}
+    base = dict(accent=accent, text=text, muted=muted, font=big, font_small=small)
+    return name, note, {
+        "hud": {**base, **money, "bg": panel, "bg2": bg, "border_color": line, **hud},
+        "cards": {**base, **(dict(color_mode="accent") if light else {}), "bg": panel, **cards},
+        "menu": {**base, "bg": bg, "bg2": bg2, "top": top, "panel": panel, "raised": raised, "line": line, **menu},
+    }
+
+
+PRESETS |= {
+    "comic": _theme("Комикс", "Жёлтый разворот, толстая обводка", "d9281e ffd93b ffc61a 15120b ffffff ffe98a 15120b 15120b 5a4d22", "dela sofia",
+                    dict(layout="card", shape="square", border=3, size=85, width=320, plate=True, credit="rise", flash=True),
+                    dict(layout="plate", shape="square", border=3, size=85, enter="drop", shards=180, pattern="dots"),
+                    dict(tiles="hard", title="slab", pattern="dots", radius=0, upper=True)),
+    "poster": _theme("Плакат", "Конструктивизм: красный, крем и лучи", "c9261b efe3cb e3d2b0 a81c13 f9f1e0 e2d1af 2a1a14 2a1a14 6d5646", "block jost",
+                     dict(layout="plates", shape="slanted", corner=16, size=90, width=340, upper=True, pattern="diagonal"),
+                     dict(layout="banner", shape="slanted", corner=22, size=85, width=520, enter="zoom", pattern="diagonal"),
+                     dict(title="slab", pattern="rays", radius=0, nav="top")),
+    "blueprint": _theme("Чертёж", "Синька, сетка и тонкие линии", "ffe35c 123a6b 0e2f58 0c2a50 174479 1f5390 6f9bd0 eaf3ff b3cdec", "mono mono",
+                        dict(layout="card", shape="square", corner=0, border=1, size=85, pattern="grid", plate=False, bar=3, credit="swap"),
+                        dict(layout="compact", shape="square", corner=0, border=1, size=85, pattern="grid", enter="fade", shards=0, width=500, color_mode="accent"),
+                        dict(tiles="outline", pattern="grid", radius=0, title="line")),
+    "arcade": _theme("Игровой автомат", "Крупный пиксель и шахматка", "ffe600 14202b 0b131b 0b131b 1e3040 2b4457 3f617a f4fbff a4bfd2", "pixel pixel",
+                     dict(layout="plates", shape="square", corner=0, border=2, size=115, gap=5, upper=True, flash=True, credit="rise", bar=10),
+                     dict(layout="tile", shape="square", corner=0, border=3, size=115, width=260, enter="drop", shards=200),
+                     dict(tiles="hard", pattern="checks", radius=0, upper=True, effects=180)),
+    "mono": _theme("Чёрно-белый", "Настоящий чёрный, белые буквы", "ffffff 000000 000000 000000 0c0c0c 242424 5c5c5c ffffff a8a8a8", "dela jost",
+                   dict(layout="clean", size=85, bg_opacity=0, shadow=2, plate=False, credit="swap", labels=True),
+                   dict(layout="compact", shape="square", corner=0, border=2, size=85, color_mode="accent", rays=False, shake=False, enter="unfold", shards=60),
+                   dict(tiles="outline", radius=0, glow=0, title="ghost")),
+    "neon": _theme("Неон", "Вишнёвая вывеска в чёрной витрине", "ff2e88 14070f 090307 090307 210c19 3a162c 7a2350 ffeaf3 d59ab6", "tektur sofia",
+                   dict(layout="card", shape="round", corner=12, border=2, border_color="#ff2e88", size=95, plate=False, flash=True, credit="swap"),
+                   dict(layout="plate", shape="round", corner=16, border=2, size=90, enter="zoom", shards=200),
+                   dict(tiles="glow", radius=12, glow=170, title="line")),
+    "dust": _theme("Пески", "Песчаник и бирюзовая дверь", "1c6378 dcc094 d0ae7c 463220 efdcb8 d9bd8c a88453 2c1f12 57401f", "dela jost",
+                   dict(layout="plates", shape="cut", corner=10, size=88, width=320, border=1),
+                   dict(layout="plate", shape="cut", corner=16, border=1, enter="drop", shards=140),
+                   dict(tiles="cut", pattern="waves", radius=3)),
+    "inferno": _theme("Инферно", "Черепица, печь и вечер", "ff8a3d 34170f 1a0b08 1a0b08 47221a 643026 8a4a38 ffeedd dfae95", "yeseva sofia",
+                      dict(layout="card", shape="round", corner=8, size=95, stripe=6, plate=False, flash=True),
+                      dict(layout="plate", shape="round", corner=8, size=92, enter="zoom", shards=190),
+                      dict(radius=8, glow=150, pattern="waves")),
+    "nuke": _theme("Реактор", "Жёлто-чёрная опасная зона", "f7d417 1b1c17 11120e 11120e 282a22 3b3e32 5b5f4b f6f6ea b8bba4", "block sofia",
+                   dict(layout="plates", shape="cut", corner=10, size=85, width=340, pattern="diagonal", upper=True, stripe=8, plate=False, icons=True),
+                   dict(layout="banner", shape="cut", corner=16, size=80, width=500, pattern="diagonal", enter="drop"),
+                   dict(tiles="cut", pattern="hazard", radius=0, title="slab", upper=True)),
+    "anubis": _theme("Анубис", "Лазурит и сусальное золото", "e6bd62 10284a 081427 081427 183760 23497b 3f6699 fdf5e0 a9bfdc", "yeseva jost",
+                     dict(layout="ring", shape="round", corner=10, size=95, width=340, plate=False, credit="swap", blocks=["balance", "kd", "streak", "progress"]),
+                     dict(layout="banner", shape="cut", corner=20, border=2, size=90, width=500, enter="unfold", shards=150),
+                     dict(tiles="outline", pattern="cross", radius=2, title="center")),
+    "vertigo": _theme("Высота", "Небо, стекло и сигнальный оранжевый", "c43d14 e1eaf0 c6d6e1 22323f ffffff d8e3ea a9bdca 17252f 465963", "jost jost",
+                      dict(layout="line", shape="round", corner=16, size=90, gap=6, credit="swap", blocks=["balance", "kd", "streak", "mission"]),
+                      dict(layout="compact", shape="round", corner=20, size=90, width=480, enter="drop", shards=60),
+                      dict(radius=14, pattern="diagonal", nav="top")),
+    "velvet": _theme("Бархат", "Бордо, латунь и вечерняя антиква", "dcb56c 330a17 180409 180409 47101f 63192c 8a3a4b fff1e2 d8a3a6", "yeseva jost",
+                     dict(layout="card", shape="round", corner=4, border=1, border_color="#dcb56c", size=95, width=320, credit="slide"),
+                     dict(layout="banner", shape="round", corner=4, border=1, size=95, width=520, enter="unfold", shards=160),
+                     dict(radius=3, title="center", glow=130, effects=180)),
+    "ice": _theme("Лёд", "Светлый, холодный и мягкий", "0b6a9c e9f3f8 cfe3ee 12394f fcfeff d9eaf3 a9c8d9 10242f 4a6675", "jost jost",
+                  dict(layout="card", shape="round", corner=18, size=92, plate=True, credit="swap"),
+                  dict(layout="plate", shape="round", corner=24, size=90, enter="fade", shards=80),
+                  dict(radius=20, pattern="none", glow=60)),
+    "sakura": _theme("Сакура", "Розовая бумага и вишнёвые чернила", "b01f4b fbeaed f2cad4 6b1631 fffafa f6d5dc d8a0ae 3a1722 7d4a59", "yeseva sofia",
+                     dict(layout="card", shape="round", corner=14, size=95, stripe=5, plate=False, credit="rise"),
+                     dict(layout="plate", shape="round", corner=20, size=90, enter="drop", shards=200),
+                     dict(radius=16, pattern="dots", title="line")),
+    "jungle": _theme("Джунгли", "Хаки, трава и трафарет", "d5e25c 212b1b 11170d 11170d 2d3a25 425236 5f7350 f2f6e2 b3c29c", "tektur sofia",
+                     dict(layout="plates", shape="cut", corner=9, size=98, width=320, pattern="dots", credit="slide"),
+                     dict(layout="plate", shape="cut", corner=14, size=95, pattern="dots", enter="unfold"),
+                     dict(tiles="cut", pattern="waves", radius=2)),
+    "steel": _theme("Сталь", "Фрезерованный металл с фасками", "ff9130 3d4349 24282c 1c1f22 4b5259 616a73 7d8790 f7f8f9 c6ccd2", "russo sofia",
+                    dict(layout="plates", shape="round", corner=3, border=2, size=92, gap=4, icons=True, width=330),
+                    dict(layout="plate", shape="round", corner=4, border=2, size=88, enter="drop", pattern="scan"),
+                    dict(tiles="bevel", pattern="carbon", radius=4)),
+    "coffee": _theme("Кофейня", "Тёплый, спокойный, без вспышек", "ecc79e 281e18 1b1410 1b1410 382b23 4e3d32 6c5747 fbf1e6 c5ab95", "jost jost",
+                     dict(layout="card", shape="round", corner=14, size=92, plate=False, credit="swap", bar=4),
+                     dict(layout="compact", shape="round", corner=18, size=92, width=460, enter="fade", shards=0, rays=False, shake=False, flash=False),
+                     dict(radius=16, glow=40, effects=60)),
+    "radio": _theme("Радиоточка", "Крашеные стены и слоновая кость", "ecdcae 34463f 25332e 1e2925 425850 557067 718d83 f7f3e2 bfccc0", "russo jost",
+                    dict(layout="lcd", shape="round", corner=8, border=2, border_color="#1e2925", accent="#e6c266", good="#2f3a08", bad="#5a1408", plate=False, size=100, credit="swap"),
+                    dict(layout="compact", shape="round", corner=6, border=2, size=95, width=460, enter="fade", shards=40),
+                    dict(tiles="bevel", radius=8, pattern="scan")),
+    "taxi": _theme("Такси", "Шашечки и жёлтая крыша", "f6c324 1d1d1d 131313 f6c324 2b2b2b 414141 606060 ffffff b9b9b9", "russo sofia",
+                   dict(layout="line", shape="slanted", corner=10, size=92, gap=5, credit="swap", blocks=["balance", "kd", "streak", "mission"]),
+                   dict(layout="plate", shape="slanted", corner=16, size=88, enter="unfold"),
+                   dict(pattern="checks", radius=2, nav="top", title="plain")),
+    "deep": _theme("Глубина", "Тёмная вода и живой коралл", "ff9b73 07303b 02151b 02151b 0d404e 165868 2a7486 eefbfd 9cc6d0", "wide sofia",
+                   dict(layout="ring", shape="round", corner=20, size=90, width=350, plate=False, credit="swap", flash=True, blocks=["balance", "kd", "streak", "progress"]),
+                   dict(layout="plate", shape="round", corner=26, size=85, enter="zoom", shards=180),
+                   dict(radius=24, pattern="waves", glow=130, nav="rail")),
+    "notebook": _theme("Тетрадь", "Клетка и синяя ручка", "2343a8 f8f6ee efecdf 1f3278 fffefa e6e6ef 9aa6cf 1d2a4d 5a658a", "yeseva jost",
+                       dict(layout="card", shape="square", corner=0, border=1, size=100, plate=False, pattern="grid", credit="rise"),
+                       dict(layout="plate", shape="square", corner=0, border=1, size=98, enter="unfold", shards=40, rays=False, shake=False),
+                       dict(tiles="outline", pattern="grid", radius=3, title="line")),
+    "ingot": _theme("Слиток", "Чёрная касса и литое золото", "f5c542 1c170b 0d0a04 0d0a04 2b2410 40361a 6b5a28 fff6d8 cdbb85", "dela sofia",
+                    dict(layout="plates", shape="cut", corner=8, border=1, border_color="#f5c542", size=85, width=340, flash=True, blocks=["balance", "earned", "wins", "streak"]),
+                    dict(layout="tile", shape="cut", corner=14, border=2, size=88, width=270, enter="zoom", shards=260),
+                    dict(tiles="bevel", radius=4, pattern="diagonal", glow=170, effects=240)),
+    "broadcast": _theme("Эфир", "Как графика на турнире", "ff5a2b 0c2358 071538 071538 14327a 1e4499 3a62bd ffffff b4c7f0", "narrow sofia",
+                        dict(layout="line", shape="slanted", corner=12, size=100, gap=4, upper=True, credit="swap", blocks=["balance", "kd", "hs", "streak"]),
+                        dict(layout="banner", shape="slanted", corner=20, width=560, enter="unfold", shards=120),
+                        dict(tiles="cut", title="slab", radius=0, upper=True, nav="top", pattern="diagonal")),
+}
 MAX_SAVED = 30
 
 
@@ -307,6 +421,9 @@ def full(look: Any, strict: bool = False) -> dict:
             except LookError:
                 if strict:
                     raise
+    menu = look.get("menu")
+    if isinstance(menu, dict) and "bg" in menu and "bg2" not in menu:  # до 0.3 фон был одного цвета
+        out["menu"]["bg2"] = out["menu"]["bg"]
     return out
 
 

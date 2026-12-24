@@ -25,6 +25,9 @@ class _Windows:
         for name, extra in (("IsIconic", ()), ("SetForegroundWindow", ()), ("GetClientRect", (ctypes.POINTER(wintypes.RECT),)),
                             ("ClientToScreen", (ctypes.POINTER(wintypes.POINT),))):
             getattr(user, name).argtypes = (wintypes.HWND, *extra)
+        user.SwitchToThisWindow.argtypes, user.SwitchToThisWindow.restype = (wintypes.HWND, wintypes.BOOL), None
+        user.ClipCursor.argtypes = (ctypes.POINTER(wintypes.RECT),)
+        user.mouse_event.argtypes, user.mouse_event.restype = (wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_size_t), None
 
     def look(self) -> tuple[int | None, bool, tuple[int, int, int, int] | None]:
         """Окно игры, оно ли сейчас активно, и его место в физических пикселях."""
@@ -41,6 +44,24 @@ class _Windows:
 
     def focus(self, hwnd: int) -> None:
         self._user.SetForegroundWindow(hwnd)
+
+    def take(self, hwnd: int) -> bool:
+        """Отбирает мышь у игры: делает активным наше окно. True, если получилось.
+
+        Windows не даёт фоновой программе выйти вперёд, пока последний ввод был не от неё. Поэтому сначала
+        посылаем движение мыши на ноль точек: курсор стоит на месте, а разрешение появляется.
+        Так же делает PowerToys. В саму игру ничего не отправляется: фокус она теряет, как при Alt+Tab.
+        """
+        user = self._user
+        if user.GetForegroundWindow() != hwnd:
+            user.mouse_event(0x0001, 0, 0, 0, 0)  # MOUSEEVENTF_MOVE
+            user.SetForegroundWindow(hwnd)
+        if user.GetForegroundWindow() != hwnd:
+            user.SwitchToThisWindow(hwnd, True)
+        if user.GetForegroundWindow() != hwnd:
+            return False
+        user.ClipCursor(None)  # игра запирает курсор в своём окне
+        return True
 
 
 def to_logical(place: tuple[int, int, int, int], screens: list[tuple[QRect, float]]) -> QRect | None:
@@ -84,6 +105,9 @@ class GameWindow(QObject):
             self._area = None
         if before != (self.found, self.active, self._area):
             self.changed.emit()
+
+    def take_focus(self, hwnd: int) -> bool:
+        return self._system is None or self._system.take(hwnd)
 
     def focus(self) -> None:
         """Вернуться в игру после меню."""
