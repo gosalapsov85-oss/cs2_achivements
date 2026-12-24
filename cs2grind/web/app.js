@@ -1,4 +1,4 @@
-import { api, confirmButton, el, fail, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
+import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
@@ -10,6 +10,13 @@ const view = $("view");
 const params = new URLSearchParams(location.search);
 const obs = params.has("obs");
 const inGame = params.has("menu"); // окно поверх игры: карточки там рисует сам оверлей
+if (inGame) { // меню поверх CS2: фон прозрачный, сквозь него видно игру
+  const leave = () => { document.title = "cs2grind:leave"; setTimeout(() => { document.title = "CS2 Grind"; }, 50); };
+  $("leave").hidden = false;
+  $("leave").onclick = leave;
+  addEventListener("keydown", (event) => { if (event.key === "Escape" && !document.querySelector(".bigwin")) leave(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
+}
 if (obs) document.body.classList.add("obs");
 const STYLE = { bronze: "Бронза", silver: "Серебро", gold: "Золото", platinum: "Платина", diamond: "Алмаз",
   common: "Обычное", rare: "Редкое", epic: "Эпическое", legendary: "Легендарное", mythic: "Мифическое" };
@@ -28,7 +35,7 @@ const app = {
     const step = (now) => {
       const t = Math.min(1, (now - start) / 600);
       if (app.state.balance !== value) return;
-      node.textContent = num(Math.round(from + (value - from) * t));
+      node.textContent = num(t < 1 ? Math.round(from + (value - from) * t) : value);
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -52,10 +59,10 @@ function historyItem(h) {
   return el("li", { className: h.amount < 0 ? "minus" : "" }, el("time", {}, label), el("span", {}, h.reason), el("b", {}, `${h.amount < 0 ? "−" : "+"}${num(Math.abs(h.amount))}`));
 }
 function drawProfile(root) {
-  const s = app.state, kd = (x) => ((x.kills || 0) / Math.max(x.deaths || 0, 1)).toFixed(2);
+  const s = app.state, side = s.sides || {}, kd = (x) => ((x.kills || 0) / Math.max(x.deaths || 0, 1)).toFixed(2);
   const status = [[s.status.gsi, "GSI на связи", "GSI: нет данных"], [s.status.log, "console.log найден", "console.log не найден"],
     [s.status.killfeed, "Киллфид из лога", "Киллфид по GSI"]];
-  const mode = { match: "Полные награды", deathmatch: "DM: только за убийства", workshop: "Мастерская", other: "Режим без наград" }[s.status.rewards];
+  const mode = { match: "Полные награды", deathmatch: "DM: только за убийства", workshop: "Мастерская: 0,1 за убийство", other: "Режим без наград", farm: "Карта для накрутки: не считаем" }[s.status.rewards];
   const table = [["Убийства", "kills"], ["Смерти", "deaths"], ["Хедшоты", "headshots"], ["Победы в матчах", "match_wins"], ["Победы в раундах", "round_wins"],
     ["Эйсы", "aces"], ["Клатчи", "clutches"], ["MVP", "mvps"], ["Дефьюзы", "defuses"], ["Лучший стрик", "best_streak"], ["Задания", "missions"], ["Заработано", "credits"]];
   const rare = s.rare.filter((r) => r.enabled), grind = s.grind.filter((g) => g.enabled);
@@ -63,8 +70,8 @@ function drawProfile(root) {
     el("div", { className: "hero" },
       el("div", {}, el("h1", {}, s.status.player || "Профиль"),
         el("ul", { className: "status" }, status.map(([on, yes, no]) => el("li", { className: on ? "on" : "" }, on ? yes : no)), mode && el("li", { className: "on" }, mode))),
-      el("dl", { className: "figures" }, [["K/D сессии", kd(s.session)], ["Стрик", s.session.streak || 0], ["K/D всего", kd(s.stats)], ["Побед подряд", s.stats.win_streak || 0]]
-        .map(([k, v]) => el("div", {}, el("dd", {}, v), el("dt", {}, k))))),
+      el("dl", { className: "figures" }, [["K/D матчей", kd(s.session)], ["K/D в DM", kd(side.deathmatch || {})], side.workshop && ["K/D мастерской", kd(side.workshop)], ["Стрик", s.session.streak || 0], ["Побед подряд", s.stats.win_streak || 0]]
+        .filter(Boolean).map(([k, v]) => el("div", {}, el("dd", {}, v), el("dt", {}, k))))),
     el("h2", {}, `Редкие достижения: ${rare.filter((r) => r.unlocked_at).length} из ${rare.length}`),
     el("div", { className: "inventory" }, rare.map((r) => el("article", { className: `item${r.unlocked_at ? " owned" : ""}`, c: `var(--${r.rarity})`, title: r.note || r.description },
       el("div", { className: "item-art" }, icon(r.icon)),
@@ -79,8 +86,8 @@ function drawProfile(root) {
             fill.style.width = `${i < g.tier ? 100 : i === g.tier ? g.progress * 100 : 0}%`;
             return el("div", { c: `var(--${tier})`, title: `${STYLE[tier]}: ${num(g.thresholds[i])}` }, fill);
           }))))))),
-      el("div", {}, el("h2", {}, "Статистика"), el("table", {}, el("thead", {}, el("tr", {}, el("th"), el("th", {}, "Сессия"), el("th", {}, "Всего"))),
-        el("tbody", {}, table.map(([label, key]) => el("tr", {}, el("td", {}, label), el("td", {}, num(s.session[key] || 0)), el("td", {}, num(s.stats[key] || 0)))))),
+      el("div", {}, el("div", { className: "title-row" }, el("h2", {}, "Статистика"), confirmButton("Начать новую сессию", "Обнулить сессию?", () => api("/api/session/new", "POST").catch(fail), "quiet")), el("table", {}, el("thead", {}, el("tr", {}, el("th"), el("th", {}, "Матчи"), el("th", {}, "DM"), el("th", {}, "Всего"))),
+        el("tbody", {}, table.map(([label, key]) => el("tr", {}, el("td", {}, label), el("td", {}, num(s.session[key] || 0)), el("td", {}, ["kills", "deaths", "headshots"].includes(key) ? num(side.deathmatch?.[key] || 0) : ""), el("td", {}, ["kills", "deaths"].includes(key) ? "" : num(s.stats[key] || 0)))))),
         el("h2", {}, "История"), historyRows.length ? el("ol", { className: "history" }, historyRows.map(historyItem))
           : el("p", { className: "muted" }, "Появится после первого убийства в матче."),
         historyRows.length && historyRows.length % 30 === 0 ? el("button", { onclick: async () => {
@@ -94,7 +101,7 @@ async function shopView(root) { drawShop(root, await api("/api/shop")); }
 function drawShop(root, data) {
   const act = async (url, method, body) => { try { drawShop(root, await api(url, method, body)); return true; } catch (error) { fail(error); return false; } };
   const name = el("input", { maxLength: 60, required: true, placeholder: "Например, вечер без каток" });
-  const price = el("input", { type: "number", min: 1, step: 1, required: true, placeholder: "5000" });
+  const price = el("input", { type: "number", min: 0.1, step: "any", required: true, placeholder: "5000" });
   const picker = iconPicker(SHOP_ICONS, SHOP_ICONS[0]);
   root.replaceChildren(el("h1", {}, "Магазин"),
     data.items.length ? el("div", { className: "goods" }, data.items.map((item) => {
@@ -125,13 +132,29 @@ async function debugView(root) {
   const line = el("input", { placeholder: "Вставьте строку из console.log", required: true, "aria-label": "Строка лога" }), out = el("output", { className: "muted" });
   root.replaceChildren(el("h1", {}, "Проверка без игры"), el("p", { className: "muted lead" }, "Прогресс этого режима хранится отдельно от настоящего."),
     el("section", { className: "panel" }, el("h2", {}, "События"), el("div", { className: "chips" },
-      el("button", { className: "primary", onclick: post("/api/debug/credits") }, "+10 000 кредитов"), el("button", { onclick: post("/api/debug/mission") }, "Выдать задание"),
+      el("button", { className: "primary", onclick: post("/api/debug/credits") }, "+10 000 кредитов"), el("button", { onclick: post("/api/debug/mission") }, "Выдать задание"), el("button", { onclick: post("/api/debug/ban") }, "Накрутка: пауза"),
       scenarios.map((s) => el("button", { onclick: post(`/api/debug/${s.id}`) }, s.label)))),
     el("section", { className: "panel" }, el("h2", {}, "Карточки"), el("div", { className: "chips" }, styles.map((s) => el("button", { onclick: post(`/api/debug/preview/${s}`) }, STYLE[s])))),
     el("form", { className: "panel form", onsubmit: async (event) => {
       event.preventDefault();
       try { const r = await api("/api/debug/log-line", "POST", { line: line.value }); out.textContent = r.recognized ? `Распознано: ${r.event}` : "Не похоже на игровое событие."; } catch (error) { fail(error); }
     } }, el("h2", {}, "Строка лога"), line, el("div", {}, el("button", {}, "Разобрать")), out));
+}
+
+// ---------- пауза за накрутку ----------
+let banTimer = null;
+function drawBan() {
+  clearTimeout(banTimer);
+  const ban = app.state.ban, left = ban ? Math.round(ban.until - Date.now() / 1000) : 0, box = $("ban");
+  box.hidden = left <= 0;
+  if (left <= 0) return;
+  if (!box.firstChild || box.dataset.until !== String(ban.until)) {
+    box.dataset.until = ban.until;
+    fill(box, icon("time-bomb"), el("div", {}, el("strong", {}, "Начисления на паузе ", el("b", {})), el("span", {}, `${ban.reason}. Убийства, K/D и ачивки пока не считаются.`)),
+      el("button", { type: "button", onclick: () => api("/api/unban", "POST").catch(fail) }, "Снять паузу"));
+  }
+  box.querySelector("b").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  banTimer = setTimeout(drawBan, 1000);
 }
 
 // ---------- переходы и обновления ----------
@@ -163,6 +186,7 @@ function refresh() {
       const balance = next.balance;
       app.state = { ...next, balance: app.state.balance };
       app.setBalance(balance);
+      drawBan();
       const page = view.firstChild;
       if (current === "profile") {
         const latest = await api("/api/history?limit=30");
@@ -186,3 +210,4 @@ source.onmessage = async (message) => {
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 15000);
 addEventListener("hashchange", () => { casino.skip?.(); route(); }); // уход со страницы не отменяет открытие
 route();
+drawBan();

@@ -169,7 +169,8 @@ class CardPainter:
         return metrics.horizontalAdvance(value)
 
     def _reward(self) -> str:
-        return f"+{number(round(self.card['reward'] * ease((self.age - 0.3) / 0.7)))}"
+        part = ease((self.age - 0.3) / 0.7)
+        return f"+{number(self.card['reward'] if part >= 1 else round(self.card['reward'] * part))}"
 
     def _body(self, rect: QRectF, light: QPointF, from_center: bool) -> bool:
         """Фон карточки. После True вызывающий пишет текст и делает p.restore()."""

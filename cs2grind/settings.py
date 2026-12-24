@@ -6,6 +6,7 @@ from typing import Any
 from .achievements import GRIND, RARE
 from .config import DEFAULTS
 from .missions import METRICS, SCOPES
+from .money import parse
 
 CORNERS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
 CHOICES = {
@@ -17,8 +18,12 @@ RANGES = {
     "overlay.scale": (0.6, 2.0), "overlay.opacity": (0.2, 1.0), "overlay.popup_scale": (0.6, 2.0), "overlay.margin": (0, 400), "overlay.volume": (0.0, 1.0),
     "overlay.popup_seconds": (2, 15), "missions.drop_chance": (0, 100),
     "casino.upgrade_margin": (0, 90), "casino.mines_margin": (0, 90), "casino.big_win": (2, 1000), "achievements.brink_hp": (1, 100),
+    "casino.min_stake": (1, 1_000_000), "antifarm.ban_minutes": (1, 120),
+    "antifarm.kills_per_second": (2, 50), "antifarm.kills_per_half_minute": (5, 200),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm")
+# Здесь лежат кредиты, поэтому допустимы десятые доли.
+MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake")
 MAX_REWARD = 1_000_000
 
 
@@ -30,6 +35,13 @@ def _whole(value: Any, low: int, high: int, what: str = "Значение") -> i
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise SettingError(f"{what}: нужно целое число от {low} до {high}")
     return value
+
+
+def _money(value: Any, low: float, high: float, what: str = "Значение") -> int | float:
+    amount = parse(value, low, high)
+    if amount is None:
+        raise SettingError(f"{what}: нужно число от {low} до {high}, не точнее 0,1")
+    return amount
 
 
 def _pool(value: Any) -> list[dict]:
@@ -50,7 +62,7 @@ def _pool(value: Any) -> list[dict]:
         out.append({
             "id": key, "title": title, "metric": item["metric"], "scope": item["scope"],
             "target": _whole(item.get("target"), 1, 100, f"Задание {number}, цель"),
-            "reward": _whole(item.get("reward"), 0, MAX_REWARD, f"Задание {number}, награда"),
+            "reward": _money(item.get("reward"), 0, MAX_REWARD, f"Задание {number}, награда"),
             "enabled": bool(item.get("enabled", True)),
         })
     return out
@@ -73,6 +85,13 @@ def validate(path: str, value: Any) -> tuple[list[str], Any]:
         if not isinstance(value, list) or not set(map(str, value)) <= known:
             raise SettingError("Неизвестное достижение")
         return keys, sorted(set(value))
+    if path == "antifarm.maps":
+        if not isinstance(value, list) or len(value) > 50:
+            raise SettingError("Не больше 50 карт")
+        words = [str(v).strip().lower()[:60] for v in value]
+        if any(len(w) < 3 for w in words):  # короткий кусок совпал бы с обычными картами
+            raise SettingError("Часть названия карты: не короче 3 букв")
+        return keys, list(dict.fromkeys(words))
     if path in CHOICES:
         if value not in CHOICES[path]:
             raise SettingError("Недопустимый вариант")
@@ -84,10 +103,13 @@ def validate(path: str, value: Any) -> tuple[list[str], Any]:
     if isinstance(default, list):  # пороги и награды уровней
         if not isinstance(value, list) or len(value) != len(default):
             raise SettingError(f"Нужно {len(default)} чисел")
-        numbers = [_whole(v, 0, 10_000_000) for v in value]
+        check = _money if path.startswith(MONEY) else _whole
+        numbers = [check(v, 0, 10_000_000) for v in value]
         if keys[-2] == "tiers" and (numbers[0] < 1 or any(a >= b for a, b in zip(numbers, numbers[1:]))):
             raise SettingError("Пороги должны расти от уровня к уровню")
         return keys, numbers
+    if path.startswith(MONEY):
+        return keys, _money(value, *RANGES.get(path, (0, MAX_REWARD)))
     if isinstance(default, float):
         low, high = RANGES[path]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:

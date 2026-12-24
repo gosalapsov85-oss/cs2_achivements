@@ -116,13 +116,24 @@ class Engine(threading.Thread):
             self.tracker.on_log(data, now)
             self._changed |= before != self._status()
         elif kind == "fact":
-            self._on_fact(data)
+            self._on_fact(data, game=False)
         elif kind == "mission":
             self.rules.give_mission()
             self.rules.flush()
             self._changed = True
         elif kind == "publish":
             self.bus.publish(data)
+        elif kind == "new_session":
+            self.rules.new_session()
+            self._changed = True
+        elif kind == "unban":
+            self.rules.lift_ban()
+            self._changed = True
+        elif kind == "ban":  # только кнопка debug
+            with self.rules.store.transaction():
+                self.rules.start_ban("Проверка без игры")
+            self.rules.flush()
+            self._changed = True
         elif kind == "reset":
             self.rules.reset()
             self._changed = True
@@ -131,6 +142,6 @@ class Engine(threading.Thread):
         t = self.tracker
         return self._last_gsi is not None, t.log_online, t.log_killfeed, t.map_name, t.name
 
-    def _on_fact(self, fact: Fact) -> None:
-        self.rules.handle(fact)
+    def _on_fact(self, fact: Fact, game: bool = True) -> None:
+        self.rules.handle(fact, time.monotonic() if game else None)
         self._changed = True

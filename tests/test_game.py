@@ -402,7 +402,7 @@ def test_deathmatch_has_no_aces():
     for _ in range(6):
         g.kill(hs=1)
     assert g.store.stat("aces") == g.store.stat("kills") == 0 and g.store.stat("balance") == 6
-    assert g.rules.session["kills"] == 6 and not g.unlocked()
+    assert g.rules.sides["deathmatch"]["kills"] == 6 and not g.unlocked()
 
 
 def test_tiers_and_rares_fire_once_and_reset_works():
@@ -438,16 +438,17 @@ def test_progress_survives_restart(tmp_path):
     assert not [e for e in published if e["type"] == "achievement"]
 
 
-def test_workshop_pays_nothing_by_default_and_can_be_enabled():
+def test_workshop_pays_a_tenth_and_has_its_own_kd():
     g = Game()
+    g.kill()
     g.p["map"]["name"] = "workshop/123/aim_botz"
     g.stats["kills"] = 0
     g.send()
-    g.kill(hs=1)
-    assert g.store.stat("balance") == 0 and not g.rules.session["kills"]
-    g.config.set(["economy", "side_modes", "workshop"], 3)
-    g.kill()
-    assert g.store.stat("balance") == 3
+    for _ in range(3):
+        g.kill(hs=1)
+    assert g.store.stat("balance") == 10.3  # не 10.299999
+    assert g.rules.session["kills"] == 1 and g.rules.sides["workshop"]["kills"] == 3
+    assert g.store.stat("kills") == 1
 
 
 def test_weapon_bonus_is_configurable():

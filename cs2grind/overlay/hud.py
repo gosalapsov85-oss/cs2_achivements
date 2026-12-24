@@ -6,7 +6,8 @@ import time
 from PyQt6.QtCore import QPoint, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainter
 
-from .paint_hud import HudPainter
+from ..money import money
+from .paint_hud import HudPainter, ban_left
 from .theme import OverlayWindow
 
 FLOAT_GAP = 0.7  # начисления идут друг за другом и не накладываются
@@ -29,23 +30,35 @@ class Hud(OverlayWindow):
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._animate)
         self._clock = QTimer(self, interval=20000)  # блок «Часы»
-        self._clock.timeout.connect(self._refresh)
+        self._clock.timeout.connect(self._tick)
 
     def apply(self, cfg: dict, look: dict) -> None:
         self._cfg, self._look = cfg, look
         self.setWindowOpacity(cfg["opacity"])
-        if "clock" in look["blocks"]:
-            self._clock.start()
+        self._set_clock()
+        self._refresh()
+
+    def _set_clock(self) -> None:
+        """Раз в секунду, пока идёт отсчёт паузы; редко, если на панели часы."""
+        ban = ban_left(self._state)
+        if ban or "clock" in self._look.get("blocks", ()):
+            step = 1000 if ban else 20000
+            if self._clock.interval() != step or not self._clock.isActive():
+                self._clock.start(step)
         else:
             self._clock.stop()
-        self._refresh()
 
     def set_state(self, state: dict) -> None:
         self._state = state
+        self._set_clock()
         if self._shown_balance is None or state["balance"] < self._shown_balance or not self._look.get("count_up", True):
             self._shown_balance = state["balance"]
         self._refresh()
         self._timer.start()
+
+    def _tick(self) -> None:
+        self._set_clock()
+        self._refresh()
 
     def _refresh(self) -> None:
         """Размер окна зависит от блоков, текста и того, есть ли сейчас задание."""
@@ -72,7 +85,7 @@ class Hud(OverlayWindow):
             # Последняя строка ещё не показана: складываем, иначе за эйс накопится очередь.
             start, total, label = self._floats[-1]
             bigger = abs(amount) > self._float_top
-            self._floats[-1] = (start, total + amount, reason if bigger else label)
+            self._floats[-1] = (start, money(total + amount), reason if bigger else label)
             self._float_top = max(self._float_top, abs(amount))
             return
         self._float_top = abs(amount)

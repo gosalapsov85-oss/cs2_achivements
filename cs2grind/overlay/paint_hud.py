@@ -14,15 +14,23 @@ STAT_ICONS = {
     "clock": "time-bomb",
 }
 LINE_TASK = 210
+SIDE_NAMES = {"deathmatch": "DM", "workshop": "мастерская", "other": "режим"}
+
+
+def ban_left(state: dict) -> int:
+    ban = state.get("ban")
+    return max(0, round(ban["until"] - time.time())) if ban else 0
 
 
 def blocks(look: dict, state: dict) -> list[dict]:
     session, stats, out = state.get("session", {}), state.get("stats", {}), []
-    kills, deaths = session.get("kills", 0), session.get("deaths", 0)
+    kind = state.get("status", {}).get("rewards", "")
+    own = state.get("sides", {}).get(kind, {}) if kind in SIDE_NAMES else session  # в DM свой счёт, матчи он не портит
+    kills, deaths = own.get("kills", 0), own.get("deaths", 0)
     values = {
-        "kd": ("K/D", f"{kills} / {deaths}", f"{kills / max(deaths, 1):.2f}"),
-        "hs": ("HS", f"{round(100 * session.get('headshots', 0) / kills) if kills else 0}%", ""),
-        "streak": ("Стрик", str(session.get("streak", 0)), ""),
+        "kd": (f"K/D {SIDE_NAMES[kind]}" if kind in SIDE_NAMES else "K/D", f"{kills} / {deaths}", f"{kills / max(deaths, 1):.2f}"),
+        "hs": ("HS", f"{round(100 * own.get('headshots', 0) / kills) if kills else 0}%", ""),
+        "streak": ("Стрик", str(own.get("streak", 0)), ""),
         "earned": ("За сессию", f"+{number(session.get('credits', 0))}", ""),
         "wins": ("Побед подряд", str(stats.get("win_streak", 0)), ""),
         "clock": ("", time.strftime("%H:%M"), ""),
@@ -43,7 +51,12 @@ def blocks(look: dict, state: dict) -> list[dict]:
         else:
             label, value, extra = values[key]
             out.append({"kind": "stat", "key": key, "icon": STAT_ICONS[key], "label": label, "value": value, "extra": extra,
-                        "hot": key == "streak" and session.get("streak", 0) >= 5})
+                        "hot": key == "streak" and own.get("streak", 0) >= 5})
+    if left := ban_left(state):
+        out.append({"kind": "stat", "key": "ban", "icon": "time-bomb", "label": "Не считаем", "value": f"{left // 60}:{left % 60:02}",
+                    "extra": "накрутка", "hot": True})
+    elif kind == "farm":
+        out.append({"kind": "stat", "key": "ban", "icon": "time-bomb", "label": "Карта для накрутки:", "value": "не считаем", "extra": "", "hot": True})
     return out
 
 
@@ -100,7 +113,7 @@ class HudPainter:
         return rows
 
     def _balance_width(self) -> float:
-        text = number(int(self.state.get("balance", 0)))
+        text = number(self.state.get("balance", 0))
         size = 37 * self.s * self.look["number_size"] / 100
         return 28 * self.s + 9 * self.s + advance(self.look["font"], size, text) + 2 * self.look["pad"]
 
@@ -151,7 +164,8 @@ class HudPainter:
     # ---------- рисование ----------
     def paint(self, p: QPainter, balance: float, credit: tuple | None = None, movable: bool = False) -> None:
         look, layout = self.look, self.look["layout"]
-        self.balance, self.credit, self.p = round(balance), credit, p
+        self.balance = balance if balance == self.state.get("balance") else round(balance)  # дробь видна, когда счёт добежал
+        self.credit, self.p = credit, p
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.panel:
             if self.lcd:

@@ -17,6 +17,7 @@ async function save(path, value) {
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
 export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
+  if (/^(economy\.|achievements\.rewards|casino\.(daily_bonus|min_stake))/.test(path)) step = "any"; // кредиты бывают дробными
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
@@ -83,7 +84,7 @@ function achievementsPage(state) {
     return input;
   };
   const list = (path) => {
-    const inputs = at(path).map((value) => el("input", { type: "number", min: 0, step: 1, value }));
+    const inputs = at(path).map((value) => el("input", { type: "number", min: 0, step: "any", value }));
     inputs.forEach((input) => { input.onchange = () => {
       const values = inputs.map((i) => i.valueAsNumber);
       save(path, values).then((ok) => { if (!ok) at(path).forEach((v, i) => { inputs[i].value = v; }); });
@@ -104,12 +105,19 @@ function achievementsPage(state) {
 function otherPage() {
   const path = el("input", { value: settings.log.path, placeholder: "Определяется автоматически" });
   path.onchange = () => save("log.path", path.value);
+  const maps = el("textarea", { value: settings.antifarm.maps.join(", "), "aria-label": "Части названий карт" });
+  maps.onchange = async () => { if (!await save("antifarm.maps", maps.value.split(",").map((s) => s.trim()).filter(Boolean))) maps.value = settings.antifarm.maps.join(", "); };
   return el("div", { className: "columns" },
+    group("Защита от накрутки", el("p", { className: "muted" }, "Если убийства идут слишком быстро или как у макроса, начисления встают на паузу."), toggle("Включена", "antifarm.enabled"),
+      number("Пауза, минут", "antifarm.ban_minutes", { min: 1, max: 120 }), number("Убийств за секунду", "antifarm.kills_per_second", { min: 2, max: 50 }),
+      number("Убийств за полминуты", "antifarm.kills_per_half_minute", { min: 5, max: 200 }),
+      el("p", { className: "muted" }, "Карты, на которых ничего не считаем: части названий через запятую."), maps),
     group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
-    group("Азартное", number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
+    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
       number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
       number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
     group("Файл console.log", path),
+    group("Сохранения", el("p", { className: "muted" }, "Прогресс и настройки лежат отдельно от программы, новая версия подхватит их сама. Копия базы делается раз в день."), el("p", { className: "path" }, settings.home || "Папка не задана")),
     c4Art(),
     group("Сброс", el("p", { className: "muted" }, "Удалит баланс, достижения, статистику и историю. Товары, кейсы и настройки останутся."),
       confirmButton("Сбросить прогресс", "Точно? Это не отменить", async () => {
@@ -152,7 +160,7 @@ export function missionsView(root, state) {
     const on = el("input", { type: "checkbox", className: "switch", checked: mission.enabled, "aria-label": "Включено", onchange: () => change("enabled", on.checked) });
     return el("div", { className: "mission-row" }, on, field("title", { maxLength: 60, "aria-label": "Название" }), pick("metric", metrics, "Условие"),
       field("target", { type: "number", min: 1, max: 100, "aria-label": "Сколько" }), pick("scope", scopes, "За раунд или матч"),
-      field("reward", { type: "number", min: 0, "aria-label": "Награда" }),
+      field("reward", { type: "number", min: 0, step: "any", "aria-label": "Награда" }),
       confirmButton("Удалить", "Точно?", async () => { await store(settings.missions.pool.filter((m) => m.id !== mission.id)); missionsView(root, state); }, "quiet"));
   };
   const active = state.mission;

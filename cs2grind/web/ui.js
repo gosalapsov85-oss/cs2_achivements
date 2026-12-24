@@ -1,6 +1,7 @@
 // Общие помощники: DOM, API, иконки, звук и частицы.
 export const icons = await (await fetch("/static/icons.json")).json();
 export const num = (n) => Number(n).toLocaleString("ru-RU");
+export const tenth = (n) => Math.floor(n * 10 + 1e-6) / 10; // кредиты считаются с точностью до 0,1
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const fx = { amount: 1 }; // сколько монет и искр, задаётся в «Виде»
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -186,7 +187,7 @@ export function countUp(node, to, ms = 900, prefix = "") {
   const start = performance.now();
   const step = (now) => {
     const t = Math.min(1, (now - start) / ms);
-    node.textContent = prefix + num(Math.round(to * (1 - (1 - t) ** 3)));
+    node.textContent = prefix + num(t < 1 ? Math.round(to * (1 - (1 - t) ** 3)) : to);
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

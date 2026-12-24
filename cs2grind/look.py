@@ -135,6 +135,7 @@ SCHEMA: dict[str, list[tuple[str, list[dict]]]] = {
             _choice("nav", "Разделы", "top", {"top": "Сверху", "side": "Слева", "bottom": "Снизу"}),
             _range("width", "Ширина страницы", 1240, 800, 1920, 20, "px"),
             _range("zoom", "Масштаб", 100, 70, 150, 5, "%"),
+            _range("shade", "Затемнение игры за меню", 62, 0, 95, 1, "%"),
             _choice("tiles", "Плитки", "flat", {"flat": "Плоские", "outline": "Контуром", "bevel": "Объёмные, как в 1.6"}),
             _range("radius", "Скругление", 5, 0, 26, 1, "px"),
         ]),

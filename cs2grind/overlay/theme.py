@@ -5,7 +5,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from PyQt6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PyQt6.QtCore import QByteArray, QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPolygonF
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QWidget
@@ -138,8 +138,9 @@ def paint_pattern(p: QPainter, rect: QRectF, kind: str, color: QColor) -> None:
             y += 12
 
 
-def number(value: int) -> str:
-    return f"{value:,}".replace(",", "\u00a0")
+def number(value: float) -> str:
+    text = f"{value:,}" if isinstance(value, int) else f"{value:,.1f}".removesuffix(".0")
+    return text.replace(",", "\u00a0").replace(".", ",")
 
 
 class OverlayWindow(QWidget):
@@ -147,6 +148,7 @@ class OverlayWindow(QWidget):
 
     def __init__(self, click_through: bool = True):
         super().__init__(None)
+        self.area: QRect | None = None  # окно игры; None — весь экран
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._apply_flags(click_through)
@@ -167,7 +169,7 @@ class OverlayWindow(QWidget):
         self.setVisible(visible)
 
     def place(self, position: str, margin: int) -> None:
-        area = QGuiApplication.primaryScreen().geometry()
+        area = self.area or QGuiApplication.primaryScreen().geometry()
         vertical, _, horizontal = position.partition("-")
         x = {
             "left": area.left() + margin, "right": area.right() - self.width() - margin,

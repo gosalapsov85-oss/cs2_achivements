@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CS2 Grind</title>
 <link rel="icon" href="data:,">
+<script>/* до первой отрисовки: иначе движок запомнит непрозрачный фон */ if (new URLSearchParams(location.search).has("menu")) document.documentElement.dataset.ingame = "";</script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -15,7 +16,9 @@
     <a href="#debug" id="debug-tab" hidden>Проверка</a>
   </nav>
   <div id="wallet"><span id="wallet-icon"></span><b id="balance">0</b></div>
+  <button id="leave" type="button" hidden>В игру <kbd>Esc</kbd></button>
 </header>
+<div id="ban" role="status" hidden></div>
 <main id="view"></main>
 <div id="toasts" role="status"></div>
 <canvas id="fx" aria-hidden="true"></canvas>

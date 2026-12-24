@@ -1,5 +1,5 @@
 // Мины на клавиатуре C4. Где бомбы, знает только сервер; сюда они приходят, когда партия закончена.
-import { api, burst, el, fail, fill, icon, num, reduced, sound, wait } from "./ui.js";
+import { api, burst, el, fail, fill, icon, num, reduced, sound, tenth, wait } from "./ui.js";
 import { app, bigWin, casino } from "./casino.js";
 
 const LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
@@ -59,19 +59,19 @@ export async function minesView(root) {
   }
 
   function setup() {
-    const stake = el("input", { type: "number", min: 1, step: 1, required: true, value: lastStake });
+    const stake = el("input", { type: "number", min: info.min_stake, step: "any", required: true, value: Math.max(info.min_stake, lastStake) });
     const bombs = el("input", { type: "range", min: 1, max: 11, value: lastBombs });
     const count = el("output"), ladder = el("div", { className: "ladder" });
     const paint = () => {
-      lastBombs = bombs.valueAsNumber; lastStake = stake.valueAsNumber || 1;
+      lastBombs = bombs.valueAsNumber; lastStake = stake.valueAsNumber || info.min_stake;
       count.textContent = bombs.value;
       fill(ladder, info.ladders[lastBombs].map((x) => el("span", {}, times(x))));
       if (!result) show("C4", num(lastStake));
     };
     bombs.oninput = stake.oninput = paint;
-    const set = (value) => { stake.value = Math.max(1, Math.floor(value)); paint(); };
+    const set = (value) => { stake.value = Math.max(info.min_stake, tenth(value)); paint(); };
     fill(side, el("form", { className: "form", onsubmit: start },
-      el("label", {}, "Ставка", stake),
+      el("label", {}, `Ставка, не меньше ${num(info.min_stake)}`, stake),
       el("div", { className: "chips" }, [["½", () => stake.valueAsNumber / 2], ["×2", () => stake.valueAsNumber * 2], ["10%", () => app.state.balance * 0.1], ["Всё", () => app.state.balance]]
         .map(([label, value]) => el("button", { type: "button", onclick: () => set(Math.min(value(), app.state.balance)) }, label))),
       el("label", { className: "line" }, el("span", {}, "Бомб под кнопками"), bombs, count),

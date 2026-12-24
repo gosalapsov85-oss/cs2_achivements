@@ -1,5 +1,5 @@
 // Апгрейд: ставка против суммы или товара. Исход приходит с сервера до прокрутки, колесо его только показывает.
-import { api, burst, el, fail, fill, icon, num, reduced, sound, toast } from "./ui.js";
+import { api, burst, el, fail, fill, icon, num, reduced, sound, tenth, toast } from "./ui.js";
 import { app, bigWin, casino, pct } from "./casino.js";
 
 const TICKS = 72;
@@ -56,24 +56,25 @@ function drawDial(canvas, { chance, angle, trail = 0, state = "" }) {
 export async function upgradeView(root) {
   const [info, shop] = await Promise.all([api("/api/casino"), api("/api/shop")]);
   const margin = info.upgrade_margin / 100;
+  const low = info.min_stake, up = (n) => Math.ceil(n * 10 - 1e-6) / 10;
   let angle = 0, item = null, factor = 2, series = 0, first = 0;
   const canvas = el("canvas"), chanceText = el("b"), hint = el("span");
-  const stake = el("input", { type: "number", min: 1, step: 1, required: true, value: Math.max(1, Math.min(100, app.state.balance)), "aria-label": "Ставка" });
-  const target = el("input", { type: "number", min: 2, step: 1, required: true, "aria-label": "Хочу получить" });
+  const stake = el("input", { type: "number", min: low, step: "any", required: true, value: Math.max(low, Math.min(100, tenth(app.state.balance))), "aria-label": "Ставка" });
+  const target = el("input", { type: "number", min: low, step: "any", required: true, "aria-label": "Хочу получить" });
   const go = el("button", { type: "button", className: "primary big" }, "Крутить");
   const again = el("div", { className: "controls" });
   const betBox = el("div", { className: "plinth", c: "var(--accent)" }), goalBox = el("div", { className: "plinth" });
   const goalKind = el("select", { "aria-label": "Что получить" }, el("option", { value: "" }, "Кредиты"), shop.items.map((i) => el("option", { value: i.id }, `${i.name}, ${num(i.price)}`)));
   const goal = () => (item ? item.price : target.valueAsNumber);
   const chance = () => (stake.valueAsNumber / goal()) * (1 - margin);
-  const valid = () => chance() >= 0.0001 && chance() <= 0.9;
+  const valid = () => stake.valueAsNumber >= low && chance() >= 0.0001 && chance() <= 0.9;
   const board = el("div", { className: "duel" });
 
   const paint = (state = "") => {
     const c = chance(), ok = valid();
     board.className = `duel ${state}`;
     chanceText.textContent = Number.isFinite(c) ? pct(Math.round(c * 10000) / 100) : "0%";
-    hint.textContent = ok ? "шанс" : c > 0.9 ? "цель слишком мала" : "цель слишком велика";
+    hint.textContent = ok ? "шанс" : !(stake.valueAsNumber >= low) ? `ставка от ${num(low)}` : c > 0.9 ? "цель слишком мала" : "цель слишком велика";
     go.disabled = !ok || casino.busy;
     fill(betBox, icon("two-coins"), el("b", {}, num(stake.valueAsNumber || 0)));
     goalBox.style.setProperty("--c", zoneColor(ok ? c : 0));
@@ -81,10 +82,10 @@ export async function upgradeView(root) {
     target.hidden = multipliers.hidden = !!item;
     drawDial(canvas, { chance: ok ? c : 0, angle });
   };
-  const times = (k) => { factor = k; target.value = Math.max(2, Math.ceil(stake.valueAsNumber * k)); reset(); };
+  const times = (k) => { factor = k; target.value = up(stake.valueAsNumber * k); reset(); };
   const reset = () => { series = 0; go.hidden = false; fill(again); paint(); };
   const multipliers = el("div", { className: "chips" }, [1.5, 2, 5, 10, 50].map((k) => el("button", { type: "button", onclick: () => !casino.busy && times(k) }, `×${k.toLocaleString("ru-RU")}`)));
-  stake.oninput = () => { if (!item) target.value = Math.max(2, Math.ceil((stake.valueAsNumber || 1) * factor)); reset(); };
+  stake.oninput = () => { if (!item) target.value = up((stake.valueAsNumber || low) * factor); reset(); };
   target.oninput = () => { factor = target.valueAsNumber / stake.valueAsNumber || 2; reset(); };
   goalKind.onchange = () => { item = shop.items.find((i) => String(i.id) === goalKind.value) || null; reset(); };
 
@@ -150,7 +151,7 @@ export async function upgradeView(root) {
       [2, 3, 5].map((k) => el("button", { type: "button", onclick: () => {
         if (casino.busy) return;
         const [run, begin] = [series, first];
-        stake.value = won; factor = k; target.value = won * k;
+        stake.value = won; factor = k; target.value = up(won * k);
         paint();
         series = run; first = begin;
         spin();
@@ -161,7 +162,7 @@ export async function upgradeView(root) {
   fill(board, el("div", { className: "side bet" }, el("small", {}, "Ставлю"), betBox, stake,
     el("div", { className: "chips" }, [["10%", 0.1], ["50%", 0.5], ["Всё", 1]].map(([label, part]) => el("button", { type: "button", onclick: () => {
       if (casino.busy) return;
-      stake.value = Math.max(1, Math.floor(app.state.balance * part)); stake.oninput();
+      stake.value = Math.max(low, tenth(app.state.balance * part)); stake.oninput();
     } }, label)))),
   el("div", { className: "dial" }, canvas, el("div", { className: "dial-text" }, chanceText, hint)),
   el("div", { className: "side goal" }, el("small", {}, "Хочу получить"), goalBox, goalKind, target, multipliers));

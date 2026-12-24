@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .antifarm import is_farm_map
 from .config import Config
 from .events import (
     Clutch, Death, Defuse, Fact, Kill, MatchLoss, MatchMode, MatchWin, Mvp, Plant, RoundEnd, RoundStart, normalize_weapon,
@@ -115,6 +116,9 @@ class Tracker:
         return self._map_phase is not None
 
     def _reward_kind(self) -> str:
+        farm = self._config.section("antifarm")
+        if farm["enabled"] and is_farm_map(self.map_name, farm["maps"]):
+            return "farm"
         if "workshop" in self.map_name.lower():
             return "workshop"
         if self._is_round_mode():
@@ -163,7 +167,7 @@ class Tracker:
             self.map_name = str(map_.get("name") or "?")
         self._scores = scores
         self._mode = str(map_.get("mode") or "")
-        mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE)
+        mode = MatchMode(self._reward_kind(), self._mode in COMPETITIVE, self._team_size() if self._is_round_mode() else 0)
         if mode != self._sent_mode:
             self._sent_mode = mode
             self._emit(mode)

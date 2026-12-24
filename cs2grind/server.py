@@ -119,7 +119,7 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     def settings_view() -> dict:
         return {
             **{name: config.section(name) for name in EDITABLE},
-            "log": {"path": config.section("log")["path"]},
+            "log": {"path": config.section("log")["path"]}, "home": str(data_dir or ""),
             "labels": {"weapons": WEAPONS, "metrics": METRICS, "scopes": SCOPES},
         }
 
@@ -223,8 +223,9 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     def look_demo():
         """Показать на настоящем оверлее, прогресс не меняется."""
         style = body().get("style")
-        engine.submit("publish", {**preview(style if style in STYLES else "legendary"), "reward": 2500})
-        engine.submit("publish", {"type": "credit", "amount": 40, "reason": "Проба", "balance": store.stat("balance")})
+        engine.submit("publish", {**preview(style if style in STYLES else "legendary"), "reward": 2500, "demo": True})
+        engine.submit("publish", {"type": "credit", "amount": 40, "reason": "Проба", "balance": store.stat("balance"),
+                                  "demo": True})
         return jsonify(ok=True)
 
     # ---------- своя картинка C4: лежит только на этом компьютере, в data/ ----------
@@ -335,6 +336,16 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
                                   "balance": store.stat("balance")})
         return shop_view()
 
+    @app.post("/api/session/new")
+    def session_new():
+        engine.submit("new_session")
+        return jsonify(ok=True)
+
+    @app.post("/api/unban")
+    def unban():
+        engine.submit("unban")
+        return jsonify(ok=True)
+
     @app.post("/api/reset")
     def reset():
         if body().get("confirm") != "RESET":
@@ -343,6 +354,11 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         return jsonify(ok=True)
 
     if debug:
+        @app.post("/api/debug/ban")
+        def debug_ban():
+            engine.submit("ban")
+            return jsonify(ok=True)
+
         @app.get("/api/debug")
         def debug_list():
             return jsonify(

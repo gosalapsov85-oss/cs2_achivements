@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from ..config import Config
 from ..engine import Engine
 from ..preview import Previewer
+from .game import GameWindow
 from .hotkeys import Hotkeys
 from .hud import Hud
 from .menu import Menu, open_menu
@@ -31,12 +32,13 @@ class Overlay(QObject):
         load_fonts()
         cfg = config.section("overlay")
         self.sounds = Sounds(sounds, self)
+        self.game = GameWindow(self)
+        self.game.changed.connect(self._on_game)
         self.hud = Hud(cfg["click_through"])
         self.popups = Popups()
         self.popups.on_show = self.sounds.play
         self.hud.dragged.connect(self._on_dragged)
         self.menu_window: Menu | None = None
-        self._menu_page = "cases"
         self._position = cfg["position"]
         self.visible = True
         if previewer:  # сигнал из потока Flask доставляется в главный поток
@@ -48,6 +50,8 @@ class Overlay(QObject):
         self._save_timer = QTimer(self, interval=400, singleShot=True)
         self._save_timer.timeout.connect(self._save)
         self._unsaved = False
+        self._demo = QTimer(self, interval=6500, singleShot=True)  # проба из «Вида» видна и поверх меню
+        self._demo.timeout.connect(self._show_windows)
         self._drain_timer = QTimer(self, interval=30)
         self._drain_timer.timeout.connect(self.drain)
         self._drain_timer.start()
@@ -61,7 +65,7 @@ class Overlay(QObject):
         self._build_tray()
         self.apply()
         self.hud.set_state(engine.snapshot())
-        self.hud.show()
+        self._show_windows()
 
     def _build_tray(self) -> None:
         pixmap = QPixmap(64, 64)
@@ -95,7 +99,13 @@ class Overlay(QObject):
                 break
             if event["type"] == "config":
                 self._on_config()
-            elif self.visible:
+            elif event.get("demo"):
+                self._demo.start()
+                self._show_windows()
+                self._show_event(event)
+                self.hud.raise_()
+                self.popups.raise_()
+            elif self._shown():
                 self._show_event(event)
             dirty = True
         if dirty:
@@ -107,6 +117,11 @@ class Overlay(QObject):
             self.hud.add_credit(event["amount"], event["reason"])
             if event["amount"] > 0:
                 self.sounds.play("credit")
+        elif kind == "ban":
+            self.popups.push({
+                "style": "mission", "icon": "time-bomb", "title": f"Пауза {event['minutes']} мин", "reward": 0,
+                "label": "Похоже на накрутку", "description": event["reason"], "sound": "mission",
+            })
         elif kind == "achievement" and self._cards_on():
             self.popups.push(event)
         elif kind == "mission" and event["state"] != "failed" and self._cards_on():
@@ -130,7 +145,7 @@ class Overlay(QObject):
             self.apply()
 
     def _raise(self) -> None:
-        if self.menu_window:
+        if self._menu_open():
             return  # не перекрываем меню
         for window in (self.hud, self.popups):
             if window.isVisible():
@@ -145,9 +160,31 @@ class Overlay(QObject):
 
     def toggle_overlay(self) -> None:
         self.visible = not self.visible
-        self.hud.setVisible(self.visible)
-        if not self.visible:
+        self._show_windows()
+
+    def _menu_open(self) -> bool:
+        return bool(self.menu_window and self.menu_window.isVisible())
+
+    def _shown(self) -> bool:
+        """Панель живёт в игре: свернули CS2 или открыли меню — панели нет."""
+        if self._demo.isActive():
+            return True
+        if not self.visible or self._menu_open():
+            return False
+        # Окно игры не нашлось — показываем, иначе панель было бы не настроить без CS2.
+        only = self.config.section("overlay")["only_game"] and self.game.found and not self.hud.movable
+        return self.game.active or not only
+
+    def _show_windows(self) -> None:
+        shown = self._shown()
+        if self.hud.isVisible() != shown:
+            self.hud.setVisible(shown)
+        if not shown:
             self.popups.clear()
+
+    def _on_game(self) -> None:
+        if not self._menu_open():
+            self.apply()
 
     def toggle_click_through(self) -> None:
         self.change({"click_through": not self.config.section("overlay")["click_through"]})
@@ -156,21 +193,31 @@ class Overlay(QObject):
         QDesktopServices.openUrl(QUrl(self.profile_url))
 
     def toggle_menu(self) -> None:
-        if self.menu_window:
-            self.menu_window.close()
+        if self._menu_open():
+            self.menu_window.leave()
             return
-        self.menu_window = open_menu(f"{self.profile_url}/?menu=1#{self._menu_page}", self.icon)
         if not self.menu_window:
-            self.open_browser()
-            return
-        self.menu_window.closed.connect(self._on_menu_closed)
-        self.menu_window.show()
-        self.menu_window.activateWindow()
+            self.menu_window = open_menu(f"{self.profile_url}/?menu=1#cases")
+            if not self.menu_window:
+                self.open_browser()
+                return
+            self.menu_window.closed.connect(self._on_menu_closed)
+            self.menu_window.crashed.connect(self._on_menu_crashed)
+        self.menu_window.open(self.game.area)
+        self._show_windows()
 
     def _on_menu_closed(self) -> None:
-        self._menu_page = self.menu_window.page_hash() or "cases"
-        self.menu_window = None
-        self.hud.set_state(self.engine.snapshot())  # если окно закрыли посреди прокрутки
+        self.apply()
+        self.hud.set_state(self.engine.snapshot())
+        self.game.focus()
+
+    def _on_menu_crashed(self) -> None:
+        """Процесс страницы упал: в следующий раз откроем новую."""
+        window, self.menu_window = self.menu_window, None
+        if window:
+            window.hide()
+            window.deleteLater()
+        self.apply()
 
     def _on_dragged(self, pos: QPoint) -> None:
         self.change({"position": "custom", "x": pos.x(), "y": pos.y()})
@@ -193,13 +240,16 @@ class Overlay(QObject):
             self.hud.movable = not cfg["click_through"]
             self.hud.set_click_through(cfg["click_through"])
         look = self.config.section("look")
+        self.hud.area = self.popups.area = self.game.area
         self.hud.apply(cfg, look["hud"])
         self.popups.apply(cfg, look["cards"])
         self.sounds.set_volume(cfg["volume"] if cfg["sound"] else 0)
+        self._show_windows()
 
     def close(self) -> None:
         if self.menu_window:
-            self.menu_window.close()
+            self.menu_window.shutdown()
+            self.menu_window = None
         self._save()
         self.hotkeys.stop()
         self.engine.bus.unsubscribe(self.channel)
