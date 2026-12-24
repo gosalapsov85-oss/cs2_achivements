@@ -202,9 +202,10 @@ class Bets:
         roll = secrets.randbelow(10**9) / 10**9
         index = min(bisect_right(list(accumulate(s["share"] for s in sectors)), roll), len(sectors) - 1)
         win, now = sectors[index]["win"], time.time()
-        started = max(now + 0.8, self._busy_until)  # два прокрута за раунд идут друг за другом
+        started = max(now + 0.8, self._busy_until, self._store.stage_until + 1.9)  # прокруты и апгрейд идут друг за другом
         seconds = cfg["seconds"]
         self._busy_until = started + seconds + 4
+        self._store.stage_until = started + seconds + 3
         with self._store.transaction():
             if win:
                 self._store.add_credits(win, f"Прокрут: {title}", "bonus")

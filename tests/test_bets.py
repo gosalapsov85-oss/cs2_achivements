@@ -6,7 +6,7 @@ import pytest
 
 from cs2grind import motion
 from cs2grind.bets import LAYOUT, PRIZES, Bets, forecast
-from cs2grind.casino import CasinoError
+from cs2grind.casino import Casino, CasinoError
 from cs2grind.config import Config
 from cs2grind.events import Clutch, Kill, MatchMode, RoundEnd, RoundStart
 from cs2grind.storage import Store
@@ -238,3 +238,17 @@ def test_veils_add_up():
     assert store.shown_balance() == 50
     store._veils = [(time.time() - 1, 30)]
     assert store.shown_balance() == 100
+
+
+def test_free_spin_waits_for_the_upgrade():
+    config, store, out = Config(), Store(":memory:"), []
+    bets = Bets(config, store, out.append, lambda: None, lambda: False)
+    casino = Casino(config, store)
+    with store.transaction():
+        store.add_credits(1000, "старт")
+    quick = casino.quick_upgrade()
+    bets._free_spin("Эйс", "ace")
+    spin = next(e["spin"] for e in out if e["type"] == "bonus_spin")
+    assert spin["started"] >= quick["started"] + quick["seconds"] + 2  # на одном месте, поэтому по очереди
+    with pytest.raises(CasinoError):
+        casino.quick_upgrade()

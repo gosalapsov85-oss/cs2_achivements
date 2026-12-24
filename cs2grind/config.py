@@ -92,8 +92,8 @@ DEFAULTS: dict[str, Any] = {
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
     "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11", "bet": "Insert",
                 "ally_down": "Home", "enemy_down": "End", "counter": "Page_Up", "next_scene": "Page_Down"},
-    # Апгрейд по клавише прямо в игре.
-    "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5},
+    # Апгрейд по клавише прямо в игре. Место общее с бесплатным прокрутом; x и y — если перетащили.
+    "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5, "place": "right", "size": 22, "x": 1.0, "y": 0.62},
     # Экран поверх игры: ниже частота и меньше эффектов — больше FPS в CS2.
     "stage": {"smooth": True, "confetti": True, "light": False, "finish": "smooth"},
     "bet": {"stake": 50, "max_stake": 500, "margin": 20, "max_coef": 3.0, "match_profit": 1000},

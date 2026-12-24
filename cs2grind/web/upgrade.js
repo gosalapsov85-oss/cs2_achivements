@@ -174,6 +174,9 @@ export async function upgradeView(root) {
       hotkey("Клавиша", "upgrade"), choice("Ставка", "quick.stake_mode", { fixed: "Одна и та же", percent: "Процент от баланса", all: "Весь баланс" }),
       number("Сколько ставить", "quick.stake", { min: low, max: 1e9 }), number("Процент от баланса", "quick.percent", { min: 1, max: 100 }),
       number("Во сколько раз поднять", "quick.factor", { min: 1.1, max: 1000 }), number("Сколько секунд крутить", "quick.seconds", { min: 2, max: 20 }),
+      choice("Где показывать", "quick.place", { right: "Справа, над патронами", center: "По центру", custom: "Своё, перетащить по F7" }),
+      number("Размер, % высоты экрана", "quick.size", { min: 16, max: 60 }),
+      el("p", { className: "muted" }, "Здесь же крутится бесплатный прокрут. Из открытого меню оба показываются крупно по центру."),
       el("div", { className: "controls left" }, el("button", { type: "button", onclick: () => api("/api/casino/quick", "POST").catch(fail) }, "Крутануть сейчас"))));
   target.value = stake.valueAsNumber * 2;
   paint();

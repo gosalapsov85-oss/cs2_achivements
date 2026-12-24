@@ -46,12 +46,14 @@ class Overlay(QObject):
         self.hud.dragged.connect(self._on_dragged)
         self.menu_window: Menu | None = None
         self.actions, self.views = actions or {}, views or {}  # апгрейд, колесо и ставка по клавише
-        self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play, self._on_wheel_moved), WheelWindow(self.sounds.play), DialWindow(self.sounds.play)
+        self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play, self._on_wheel_moved), WheelWindow(self.sounds.play), DialWindow(self.sounds.play, self._on_dial_moved)
         self.auction = AuctionWindow(self._on_auction_moved)
         self.chance = ChanceWindow(self._on_chance_moved)
         self.scene = SceneLayer(self.views.get("scene"), self)
         for reel in (self.wheel, self.bonus, self.dial):
             reel.done = self._spin_done
+        self.bonus.slides = True
+        self.dial.seen = self.bonus.seen = self._clear_auction
         self._chance_view: dict | None = None  # настоящий матч, пока на экране проба
         self._position = cfg["position"]
         self.visible = True
@@ -169,6 +171,14 @@ class Overlay(QObject):
         self.config.update("fun", place="custom", x=x, y=y)
         self.wheel.fun = self.config.section("fun")
 
+    def _on_dial_moved(self, x: float, y: float) -> None:
+        self.config.update("quick", place="custom", x=x, y=y)
+        self.dial.quick = self.bonus.dock = self.config.section("quick")
+
+    def _clear_auction(self) -> None:
+        busy = next((reel for reel in (self.dial, self.bonus) if reel.isVisible() and not reel.big), None)
+        self.auction.give_way(busy.geometry() if busy else None)
+
     def _on_auction_moved(self, x: float, y: float) -> None:
         self.config.update("fun", panel_place="custom", panel_x=x, panel_y=y)
         self._show_auction()
@@ -250,6 +260,8 @@ class Overlay(QObject):
         shown = self._shown()
         # Колесо в открытом меню и так видно, а апгрейд и бесплатный прокрут показываем и поверх меню.
         over = shown or self._menu_open()
+        for reel in (self.dial, self.bonus):
+            reel.enlarge(self._menu_open())
         self.dial.allow(over)
         self.bonus.allow(over)
         self.wheel.allow(shown)
@@ -350,6 +362,9 @@ class Overlay(QObject):
             window.area = self.game.area
         fun = self.config.section("fun")
         self.wheel.apply(fun, self.hud.movable)
+        quick = self.config.section("quick")
+        self.dial.apply(quick, self.hud.movable)
+        self.bonus.dock = quick
         self.bonus.apply(fun, False)
         self.auction.set_movable(self.hud.movable)
         self.scene.apply(self.game.area, self.hud.movable)

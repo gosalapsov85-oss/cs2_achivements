@@ -162,7 +162,7 @@ def test_quick_upgrade_hides_the_win_until_the_end():
         assert rules.snapshot()["balance"] == before - 100  # и выигрыш, и проигрыш выглядят одинаково
         with pytest.raises(CasinoError):
             casino.quick_upgrade()
-        casino._quick_until, store._veils = 0, []
+        store.stage_until, store._veils = 0, []
         assert rules.snapshot()["balance"] == before - 100 + result["win"]
 
 
@@ -175,7 +175,7 @@ def test_quick_upgrade_stakes():
         store.add_credits(555.5, "старт")
     config.update("quick", stake_mode="percent", percent=10)
     assert casino.quick_upgrade()["stake"] == 55.5
-    casino._quick_until = 0
+    store.stage_until = 0
     balance = store.stat("balance")
     config.update("quick", stake_mode="all")
     assert casino.quick_upgrade()["stake"] == balance

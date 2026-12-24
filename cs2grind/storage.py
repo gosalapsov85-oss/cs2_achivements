@@ -72,6 +72,7 @@ class Store:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.stage_until = 0.0  # место справа снизу занято апгрейдом или бесплатным прокрутом
         self._veils: list[tuple[float, float]] = []  # до какого времени и какой выигрыш не показывать
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")

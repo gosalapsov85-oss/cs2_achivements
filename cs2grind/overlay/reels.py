@@ -13,7 +13,7 @@ import time
 from collections import deque
 from typing import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient
 
 from ..config import DEFAULTS
@@ -149,12 +149,20 @@ def make_hub(size: float, ratio: float) -> QPixmap:
     return pixmap
 
 
+SLIDE = 0.22  # за сколько секунд маленькое окно выезжает справа и уезжает
+
+
 class Reel(MovableWindow):
     """Окно с анимацией: таймер идёт, только пока есть что показывать."""
 
-    def __init__(self, play: Callable[[str], None]):
-        super().__init__()
+    big = False  # меню открыто: крупно по центру
+    slides = False
+
+    def __init__(self, play: Callable[[str], None], moved: Callable[[float, float], None] = lambda x, y: None):
+        super().__init__(moved)
         self.play_sound = play
+        self.seen: Callable[[], None] = lambda: None  # окно появилось, исчезло или сменило размер
+        self._born = 0.0
         self.allowed = False  # игра на экране
         self.stage = {"smooth": True, "confetti": True, "light": False}
         self.spin: dict | None = None
@@ -172,7 +180,7 @@ class Reel(MovableWindow):
     def push(self, spin: dict) -> None:
         if time.time() > spin["started"] + spin["seconds"] + 1:
             return
-        if self.spin and self._landed and self.spin["mode"] != "bonus":
+        if self.spin and self._landed and self.spin.get("mode") != "bonus":
             self._start(spin)  # прошлый итог уже видели
         elif self.spin:
             self._queue.append(spin)
@@ -181,9 +189,11 @@ class Reel(MovableWindow):
 
     def _start(self, spin: dict) -> None:
         self.spin, self._landed, self._mark, self._bits = spin, False, None, []
+        again = self.isVisible()
         self._prepare()
         self._sync()
-        if self.allowed:
+        self.seen()
+        if again and self.isVisible():
             self.play_sound("spin")
 
     def allow(self, allowed: bool) -> None:
@@ -192,16 +202,52 @@ class Reel(MovableWindow):
             self._sync()
 
     def _sync(self) -> None:
-        shown = bool(self.spin) and self.allowed
+        # Прокрут, который ждёт очереди за апгрейдом, показываем только к его началу.
+        due = bool(self.spin) and time.time() >= self.spin["started"] - 0.8
+        shown = due and self.allowed
         if shown and not self.isVisible():
+            self._born = time.time() if time.time() < self.spin["started"] + 0.3 else self._born
             self.show()
             self.raise_()
+            if not self._landed:
+                self.play_sound("spin")
+            self.seen()
         elif not shown and self.isVisible():
             self.hide()
+            self.seen()
         if self.spin:  # спрятанное окно не рисуется, но серия доигрывается
             self._timer.start((16 if self.stage["smooth"] and not self.stage["light"] else 33) if shown else 200)
         else:
             self._timer.stop()
+
+    def enlarge(self, big: bool) -> None:
+        if big != self.big:
+            self.big = big
+            if self.spin:
+                self._prepare()
+                self.update()
+                self.seen()
+
+    def _dock(self, cfg: dict) -> None:
+        """Справа, над патронами и списком оружия: сам угол занят интерфейсом CS2."""
+        area = self.area or self.screen().geometry()
+        if self.big or cfg["place"] == "center":
+            self.move(area.center().x() - self.width() // 2, max(area.top(), area.center().y() - self.height() // 2))
+        elif cfg["place"] == "custom":
+            self.put(cfg["x"], cfg["y"])
+        elif self._drag_from is None:
+            self.move(area.right() - self.width() - 24, max(area.top(), area.top() + round(area.height() * 0.72) - self.height()))
+
+    def _over(self) -> float:
+        return self.spin["started"] + self.spin["seconds"] + self._linger()
+
+    def _slide(self) -> float:
+        """Какая часть окна ещё за краем: 0 — стоит на месте."""
+        if not self.slides or self.big or self.movable:
+            return 0.0
+        now = time.time()
+        come, leave = 1 - (now - self._born) / SLIDE, 0.0 if self._queue else 1 - (self._over() - now) / SLIDE
+        return min(1.0, max(0.0, come, leave)) ** 2
 
     def configure(self, stage: dict) -> None:
         if stage != self.stage:
@@ -220,6 +266,8 @@ class Reel(MovableWindow):
         spin, now = self.spin, time.time()
         if not spin:
             return
+        if self.allowed and not self.isVisible():
+            self._sync()
         t = self.progress()
         if not self._landed:
             mark = self._mark_at(t)
@@ -232,7 +280,7 @@ class Reel(MovableWindow):
                 self._landed = True
                 self._finish(self.isVisible())
                 self.done()
-        elif now > spin["started"] + spin["seconds"] + self._linger():
+        elif now > self._over():
             if self._queue:
                 self._start(self._queue.popleft())
             elif self.movable:
@@ -240,7 +288,7 @@ class Reel(MovableWindow):
             else:
                 self.reset()
             return
-        elif not self._bits:
+        elif not self._bits and not self._slide():
             return  # картинка стоит: кадры не тратим
         self.update()
 
@@ -276,6 +324,8 @@ class Reel(MovableWindow):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, not self.stage["light"])
+        if away := self._slide():
+            p.translate(self.width() * away, 0)
         self._paint(p)
         if self._bits:
             self._paint_bits(p)
@@ -289,12 +339,17 @@ SAMPLE = {
 }
 
 
+DIAL_SAMPLE = {"mode": "quick", "won": False, "chance": 0.5, "roll": 0.5, "stake": 100, "target": 200, "win": 0, "seconds": 1, "started": 0.0,
+               "ease": {"kind": "smooth"}}
+
+
 class WheelWindow(Reel):
     """Колесо аукциона и бесплатный прокрут."""
 
+    dock: dict | None = None  # бесплатный прокрут стоит на месте апгрейда
+
     def __init__(self, play: Callable[[str], None], moved: Callable[[float, float], None] = lambda x, y: None):
-        super().__init__(play)
-        self.moved = moved
+        super().__init__(play, moved)
         self.fun = copy.deepcopy(DEFAULTS["fun"])
         self._flick, self._at = 0.0, 0.0
 
@@ -316,7 +371,8 @@ class WheelWindow(Reel):
     def _prepare(self) -> None:
         area, spin = self.area or self.screen().geometry(), self.spin
         bonus, shape = spin["mode"] == "bonus", self.fun["shape"]
-        self._side = round(area.height() * 0.78 * self.fun["size"] / 100)
+        size = 44 if self.dock and self.big else self.dock["size"] if self.dock else None
+        self._side = round(area.height() * (size * 0.9 if size else 0.78 * self.fun["size"]) / 100)
         self._pad = round(self._side * 0.05)
         self._bar = round(max(area.height() * 0.04, self._side * 0.17)) if self.fun["names"] else 0
         width = self._side + 2 * self._pad
@@ -326,7 +382,9 @@ class WheelWindow(Reel):
             self._wide, self._tall = width, width if shape == "full" else width // 2 + round(self._side * 0.09)
         self.setFixedSize(self._wide, self._tall + self._bar)
         place = self.fun["place"]
-        if place == "custom":
+        if self.dock:
+            self._dock(self.dock)
+        elif place == "custom":
             self.put(self.fun["x"], self.fun["y"])
         elif self._drag_from is None:
             gap = round(area.height() * 0.008)
@@ -348,6 +406,8 @@ class WheelWindow(Reel):
                       }.get(spin["mode"]) or f"До {spin.get('goal')} побед"
 
     def _linger(self) -> float:
+        if self.dock:
+            return 3
         return self.fun["linger"] + (2 if self.spin["winner"] and self.spin["mode"] != "bonus" else 0)
 
     def position(self, t: float) -> float:
@@ -474,21 +534,42 @@ class WheelWindow(Reel):
 class DialWindow(Reel):
     """Апгрейд по клавише."""
 
+    slides = True
+
+    def __init__(self, play: Callable[[str], None], moved: Callable[[float, float], None] = lambda x, y: None):
+        super().__init__(play, moved)
+        self.quick = dict(DEFAULTS["quick"])
+
+    def apply(self, quick: dict, movable: bool) -> None:
+        changed, self.quick = quick != self.quick, quick
+        self.set_movable(movable)
+        if movable and not self.spin:
+            self.spin, self._landed, self._bits = DIAL_SAMPLE, True, []
+            changed = True
+        elif not movable and self.spin is DIAL_SAMPLE:
+            self.reset()
+        if self.spin and changed:
+            self._prepare()
+            self._sync()
+            self.seen()
+            self.update()
+
     def _prepare(self) -> None:
         area, spin = self.area or self.screen().geometry(), self.spin
-        self._side = round(area.height() * 0.44)
-        self._bar = round(self._side * 0.17)
+        small = self._small = not self.big and self.quick["size"] < 34
+        self._side = round(area.height() * (44 if self.big else self.quick["size"]) / 100)
+        self._bar = round(max(area.height() * 0.034, self._side * 0.17))
         self.setFixedSize(self._side, self._side + self._bar)
-        self.move(area.center().x() - self._side // 2, max(area.top(), area.center().y() - self.height() // 2))
+        self._dock(self.quick)
         self._color = zone_color(spin["chance"])
         self._turns = 6 + spin["roll"] - spin["chance"] / 2
         self._face, p = layer(self._side, self.devicePixelRatioF())
         unit, half = self._side / 540, spin["chance"] / 2
-        spot(p, self._side / 2, 0.84)
-        for i in range(TICKS):
+        spot(p, self._side / 2, 0.62 if small else 0.84)
+        for i in range(0, TICKS, 3 if small else 1):  # на маленьком круге частые деления слились бы
             inside = abs((i / TICKS + 0.5) % 1 - 0.5) <= half
-            p.fillRect(QRectF(-2 * unit, -232 * unit, 4 * unit, (24 if i % 6 == 0 else 15) * unit), tone(self._color if inside else "#f4f3ee", 0.95 if inside else 0.25))
-            p.rotate(360 / TICKS)
+            p.fillRect(QRectF((-4 if small else -2) * unit, -232 * unit, (8 if small else 4) * unit, (24 if i % 6 == 0 else 15) * unit), tone(self._color if inside else "#f4f3ee", 0.95 if inside else 0.25))
+            p.rotate(360 / TICKS * (3 if small else 1))
         self._arc(p, 188, 26, 0, 1, tone("#f4f3ee", 0.12))
         for wide, alpha in ((58, 0.07), (46, 0.1), (36, 0.16)):  # свечение без размытия в каждом кадре
             self._arc(p, 188, wide, -half, spin["chance"], tone(self._color, alpha))
@@ -505,7 +586,7 @@ class DialWindow(Reel):
         p.setPen(Qt.PenStyle.NoPen)
 
     def _linger(self) -> float:
-        return 2.6
+        return 2.6 if self.big else 2.0
 
     def position(self, t: float) -> float:
         return travelled(t, self._turns, self.spin["ease"])
@@ -522,7 +603,7 @@ class DialWindow(Reel):
             self.play_sound("lose")
             return
         self.play_sound("jackpot" if spin["target"] / spin["stake"] >= 5 else "win")
-        self._burst(self._side / 2, self._side / 2, [self._color, "#ffcf3f", "#ffffff"], 80)
+        self._burst(self._side / 2, self._side / 2, [self._color, "#ffcf3f", "#ffffff"], 24 if self._small else 80)
 
     def _paint(self, p: QPainter) -> None:
         spin, side, unit, t = self.spin, self._side, self._side / 540, self.progress()
@@ -550,13 +631,13 @@ class DialWindow(Reel):
             text, note, color = f"+{number(spin['win'])}", "есть!", self._color
         elif lost:
             text, note, color = f"−{number(spin['stake'])}", "мимо", BAD
-        text, height = fit(text, 100 * unit, 280 * unit)
+        text, height = fit(text, (140 if self._small else 100) * unit, 290 * unit)
         p.setFont(font(FACE, height))
         p.setPen(QColor(color))
         p.drawText(QRectF(-150 * unit, -80 * unit, 300 * unit, 120 * unit), CENTER, text)
-        p.setFont(font(FACE, 30 * unit))
+        p.setFont(font(FACE, (46 if self._small else 30) * unit))
         p.setPen(QColor(MUTED))
-        p.drawText(QRectF(-150 * unit, 34 * unit, 300 * unit, 40 * unit), CENTER, note)
+        p.drawText(QRectF(-150 * unit, (42 if self._small else 34) * unit, 300 * unit, (56 if self._small else 40) * unit), CENTER, note)
         p.restore()
         self._paint_bet(p)
 
@@ -565,6 +646,8 @@ class DialWindow(Reel):
         parts = [(number(spin["stake"]), LIGHT), ("→", "#8f96a3"), (number(spin["target"]), self._color)]
         gap, coin = size * 0.32, size * 0.9
         width = coin + sum(gap + advance(FACE, size, text) for text, _ in parts)
+        if (room := self._side * 0.86) < width:  # большие суммы мельче, иначе не влезут
+            size, gap, coin, width = (value * room / width for value in (size, gap, coin, width))
         x, y = (self._side - width) / 2, self._side
         p.fillPath(shape_path(QRectF(x - gap * 1.5, y, width + gap * 3, self._bar), "slanted", self._bar * 0.22), tone("#0a0c11", 0.93))
         icon(p, QRectF(x, y + (self._bar - coin) / 2, coin, coin), "two-coins", QColor("#ffb224"))
@@ -586,6 +669,7 @@ class AuctionWindow(MovableWindow):
     def __init__(self, moved: Callable[[float, float], None] = lambda x, y: None) -> None:
         super().__init__(moved)
         self.allowed = False
+        self.under: QRect | None = None  # апгрейд или прокрут: нижние строки ему уступают
         self._view: dict | None = None
         self._text = ""
         self._timer = QTimer(self, interval=250)
@@ -594,6 +678,11 @@ class AuctionWindow(MovableWindow):
     def allow(self, allowed: bool) -> None:
         self.allowed = allowed
         self._sync()
+
+    def give_way(self, under: QRect | None) -> None:
+        if under != self.under:
+            self.under = under
+            self._sync()
 
     def show_view(self, view: dict | None) -> None:
         self._view = view
@@ -606,11 +695,15 @@ class AuctionWindow(MovableWindow):
             self._rows = sorted(lots, key=lambda lot: (-lot["sum"], lot["id"]))[:cfg["panel_lots"]]
             self._more = len(lots) - len(self._rows)
             area = self.area or self.screen().geometry()
-            self.setFixedSize(min(330, round(area.width() * 0.26)), self.HEAD + len(self._rows) * (self.ROW + 3) + (28 if self._more else 0))
+            self._fit(area)
             if cfg["panel_place"] == "custom":
                 self.put(cfg["panel_x"], cfg["panel_y"])
             elif self._drag_from is None:
                 self.move(area.left() + 24 if cfg["panel_place"] == "left" else area.right() - self.width() - 24, area.top() + round(area.height() * 0.24))
+            if self.under and not self.movable and self.y() + self.HEAD <= self.under.top() and self.geometry().intersects(self.under):
+                rows = max(0, (self.under.top() - self.y() - self.HEAD - 28) // (self.ROW + 3))
+                self._more, self._rows = self._more + len(self._rows[rows:]), self._rows[:rows]
+                self._fit(area)
             self._timer.start()
             self._text = self._clock()
         else:
@@ -618,6 +711,9 @@ class AuctionWindow(MovableWindow):
         if self.isVisible() != shown:
             self.setVisible(shown)
         self.update()
+
+    def _fit(self, area: QRect) -> None:
+        self.setFixedSize(min(330, round(area.width() * 0.26)), self.HEAD + len(self._rows) * (self.ROW + 3) + (28 if self._more else 0))
 
     def _left(self) -> float:
         timer = self._view["timer"]

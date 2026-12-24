@@ -86,7 +86,6 @@ def pick(prizes: list[dict]) -> int:
 class Casino:
     def __init__(self, config: Config, store: Store):
         self._config, self._store = config, store
-        self._quick_until = 0.0
 
     @property
     def _min_stake(self) -> float:
@@ -197,8 +196,8 @@ class Casino:
         """Апгрейд по клавише: ставка и множитель взяты из настроек, показывает его экран поверх игры."""
         cfg = self._config.section("quick")
         with self._store.lock:
-            if time.time() < self._quick_until:
-                raise CasinoError("Апгрейд ещё крутится")
+            if time.time() < self._store.stage_until:
+                raise CasinoError("Ещё крутится")
             balance = self._store.stat("balance")
             if cfg["stake_mode"] == "all":
                 stake = balance
@@ -207,7 +206,7 @@ class Casino:
             else:
                 stake = cfg["stake"]
             result = self.upgrade(stake, money(math.ceil(stake * cfg["factor"] * 10 - 1e-6) / 10))
-            self._quick_until = time.time() + cfg["seconds"] + 1
+            self._store.stage_until = time.time() + cfg["seconds"] + 1
             self._store.veil(result["win"], cfg["seconds"])
         return {**result, "id": secrets.token_hex(6), "stake": stake, "target": money(stake * cfg["factor"]),
                 "seconds": cfg["seconds"], "started": time.time(), "ease": draw(self._config.section("stage")["finish"])}
