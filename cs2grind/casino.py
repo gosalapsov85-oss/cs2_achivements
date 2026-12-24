@@ -16,6 +16,7 @@ from .money import floor_money, money, parse
 from .motion import draw
 from .storage import STARTER_CASES, NotEnoughCredits, Store
 
+MAX_SHOWN = 0.95  # самый большой шанс апгрейда на экране
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
 MAX_OPEN = 5
 MAX_AMOUNT = 1_000_000_000
@@ -113,7 +114,6 @@ class Casino:
         totals = self._store.drop_totals()
         return {
             "cases": self.cases(), "drops": self._store.drops(), "totals": totals,
-            "upgrade_margin": self._config.section("casino")["upgrade_margin"],
             "big_win": self._config.section("casino")["big_win"], "min_stake": self._min_stake, "bonus": self.bonus_state(),
         }
 
@@ -173,13 +173,16 @@ class Casino:
         stake, target = self._stake(stake), parse(target, 0.1, MAX_AMOUNT)
         if target is None:
             raise CasinoError("Цель: нужно число больше нуля, не точнее 0,1")
-        chance = self.upgrade_chance(stake, target)
-        if not 0.0001 <= chance <= 0.9:
-            raise CasinoError("Шанс должен быть от 0,01% до 90%: измените ставку или цель")
+        shown, chance = stake / target, self.upgrade_chance(stake, target)
+        if not 0.0001 <= shown <= MAX_SHOWN:
+            raise CasinoError("Шанс должен быть от 0,01% до 95%: измените ставку или цель")
         with self._store.transaction():
             self._store.spend(stake, "Апгрейд", "upgrade")
             roll = secrets.randbelow(10**9) / 10**9
             won = roll < chance
+            # Маржа скрыта: зона на экране шире настоящей. Точку остановки растягиваем под неё, чтобы стрелка
+            # всегда вставала там, где и решил бросок: выигрыш в зоне, проигрыш за ней.
+            stop = roll / chance * shown if won else shown + (roll - chance) / (1 - chance) * (1 - shown)
             if won:
                 if item:
                     self._store.add_purchase({**item, "price": stake})
@@ -187,7 +190,7 @@ class Casino:
                     self._store.add_credits(target, "Апгрейд удался", "upgrade")
             prize = item["name"] if item else f"×{target / stake:.2f}".rstrip("0").rstrip(".")
             self._store.add_drop("Апгрейд", prize, stake, target if won else 0)
-            return {"won": won, "roll": roll, "chance": chance, "win": target if won else 0,
+            return {"won": won, "roll": stop, "chance": shown, "win": target if won else 0,
                     "balance": self._store.stat("balance")}
 
     def quick_upgrade(self) -> dict:
@@ -210,6 +213,7 @@ class Casino:
                 "seconds": cfg["seconds"], "started": time.time(), "ease": draw(self._config.section("stage")["finish"])}
 
     def upgrade_chance(self, stake: float, target: float) -> float:
+        """Настоящий шанс, с маржой. На экран уходит ставка / цель."""
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)
 
     # ---------- мины на C4 ----------

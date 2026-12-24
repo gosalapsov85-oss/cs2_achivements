@@ -76,6 +76,15 @@ def test_upgrade_odds_and_payout(casino, monkeypatch):
             casino.upgrade(stake, target)
 
 
+def test_upgrade_margin_is_hidden(casino, monkeypatch):
+    assert "upgrade_margin" not in casino.view()
+    for n, won, stop in ((0, True, 0), (474_999_999, True, 0.5), (475_000_000, False, 0.5), (999_999_999, False, 1)):
+        monkeypatch.setattr("cs2grind.casino.secrets.randbelow", lambda _, n=n: n)
+        result = casino.upgrade(10, 20)
+        assert result["won"] is won and result["chance"] == 0.5 and result["roll"] == pytest.approx(stop, abs=1e-6)
+        assert (result["roll"] < result["chance"]) is won  # стрелка не спорит с исходом
+
+
 def test_bonus_once_a_day_and_shop(casino):
     assert casino.claim_bonus() == 100
     with pytest.raises(CasinoError):

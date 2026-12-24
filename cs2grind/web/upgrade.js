@@ -57,7 +57,6 @@ export function drawDial(canvas, { chance, angle, trail = 0, state = "" }) {
 
 export async function upgradeView(root) {
   const [info, shop] = await Promise.all([api("/api/casino"), api("/api/shop")]);
-  const margin = info.upgrade_margin / 100;
   const low = info.min_stake, up = (n) => Math.ceil(n * 10 - 1e-6) / 10;
   let angle = 0, item = null, factor = 2, series = 0, first = 0;
   const canvas = el("canvas"), chanceText = el("b"), hint = el("span");
@@ -68,15 +67,15 @@ export async function upgradeView(root) {
   const betBox = el("div", { className: "plinth", c: "var(--tab)" }), goalBox = el("div", { className: "plinth" });
   const goalKind = el("select", { "aria-label": "Что получить" }, el("option", { value: "" }, "Кредиты"), shop.items.map((i) => el("option", { value: i.id }, `${i.name}, ${num(i.price)}`)));
   const goal = () => (item ? item.price : target.valueAsNumber);
-  const chance = () => (stake.valueAsNumber / goal()) * (1 - margin);
-  const valid = () => stake.valueAsNumber >= low && chance() >= 0.0001 && chance() <= 0.9;
+  const chance = () => stake.valueAsNumber / goal();
+  const valid = () => stake.valueAsNumber >= low && chance() >= 0.0001 && chance() <= 0.95;
   const board = el("div", { className: "duel" });
 
   const paint = (state = "") => {
     const c = chance(), ok = valid();
     board.className = `duel ${state}`;
     chanceText.textContent = Number.isFinite(c) ? pct(Math.round(c * 10000) / 100) : "0%";
-    hint.textContent = ok ? "шанс" : !(stake.valueAsNumber >= low) ? `ставка от ${num(low)}` : c > 0.9 ? "цель слишком мала" : "цель слишком велика";
+    hint.textContent = ok ? "шанс" : !(stake.valueAsNumber >= low) ? `ставка от ${num(low)}` : c > 0.95 ? "цель слишком мала" : "цель слишком велика";
     go.disabled = !ok || casino.busy;
     fill(betBox, icon("two-coins"), el("b", {}, num(stake.valueAsNumber || 0)));
     goalBox.style.setProperty("--c", zoneColor(ok ? c : 0));
