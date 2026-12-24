@@ -17,6 +17,7 @@ async function save(path, value) {
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
 export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
+  if (/^(economy\.|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor))/.test(path)) step = "any"; // кредиты бывают дробными
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
@@ -37,6 +38,22 @@ export function choice(label, path, options) {
   const input = el("select", {}, Object.entries(options).map(([value, text]) => el("option", { value, selected: at(path) === value }, text)));
   input.onchange = () => save(path, input.value);
   return el("label", { className: "line" }, el("span", {}, label), input);
+}
+const KEYS = { PageUp: "Page_Up", PageDown: "Page_Down", ScrollLock: "Scroll_Lock" };
+export function hotkey(label, action) {
+  const path = `hotkeys.${action}`, name = () => at(path).replace("_", " ") || "Не назначена";
+  const button = el("button", { type: "button", className: "bind" }, name());
+  const listen = (event) => { // ловим раньше страницы: Esc не должен закрыть меню
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return;
+    finish();
+    if (event.key === "Escape") return;
+    const key = event.key === "Backspace" ? "" : [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", KEYS[event.key] || event.key].filter(Boolean).join("+");
+    save(path, key).then(finish);
+  };
+  const finish = () => { removeEventListener("keydown", listen, true); button.onblur = null; button.classList.remove("armed"); button.textContent = name(); };
+  button.onclick = () => { button.textContent = "Жми клавишу"; button.classList.add("armed"); button.onblur = finish; button.focus(); addEventListener("keydown", listen, true); };
+  return el("div", { className: "line" }, el("span", {}, label), button);
 }
 const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
 export const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
@@ -83,7 +100,7 @@ function achievementsPage(state) {
     return input;
   };
   const list = (path) => {
-    const inputs = at(path).map((value) => el("input", { type: "number", min: 0, step: 1, value }));
+    const inputs = at(path).map((value) => el("input", { type: "number", min: 0, step: "any", value }));
     inputs.forEach((input) => { input.onchange = () => {
       const values = inputs.map((i) => i.valueAsNumber);
       save(path, values).then((ok) => { if (!ok) at(path).forEach((v, i) => { inputs[i].value = v; }); });
@@ -104,12 +121,21 @@ function achievementsPage(state) {
 function otherPage() {
   const path = el("input", { value: settings.log.path, placeholder: "Определяется автоматически" });
   path.onchange = () => save("log.path", path.value);
+  const maps = el("textarea", { value: settings.antifarm.maps.join(", "), "aria-label": "Части названий карт" });
+  maps.onchange = async () => { if (!await save("antifarm.maps", maps.value.split(",").map((s) => s.trim()).filter(Boolean))) maps.value = settings.antifarm.maps.join(", "); };
   return el("div", { className: "columns" },
+    group("Защита от накрутки", el("p", { className: "muted" }, "Слишком быстрые убийства ставят начисления на паузу. Если очень долго бить ботов на одной карте, счёт остановится, пока не перезайдёшь на неё."), toggle("Включена", "antifarm.enabled"),
+      number("Пауза, минут", "antifarm.ban_minutes", { min: 1, max: 120 }), number("Убийств за секунду", "antifarm.kills_per_second", { min: 2, max: 50 }),
+      number("Предел убийств на карте", "antifarm.map_kills", { min: 10 }), number("И не раньше чем через, минут", "antifarm.map_minutes", { max: 1440 }),
+      el("p", { className: "muted" }, "Карты, на которых ничего не считаем: части названий через запятую."), maps),
+    group("Клавиши", el("p", { className: "muted" }, "Нажми на кнопку, потом на клавишу. Backspace убирает, Esc отменяет."), hotkey("Меню", "settings"), hotkey("Показать или скрыть панель", "toggle_overlay"),
+      hotkey("Двигать панель мышью", "click_through"), hotkey("Апгрейд прямо в игре", "upgrade"), hotkey("Крутить колесо", "wheel")),
     group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
-    group("Азартное", number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
+    group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
       number("Маржа C4, %", "casino.mines_margin", { max: 90 }),
       number("Занос: во сколько раз", "casino.big_win", { min: 2, max: 1000 })),
     group("Файл console.log", path),
+    group("Сохранения", el("p", { className: "muted" }, "Прогресс и настройки лежат отдельно от программы, новая версия подхватит их сама. Копия базы делается раз в день."), el("p", { className: "path" }, settings.home || "Папка не задана")),
     c4Art(),
     group("Сброс", el("p", { className: "muted" }, "Удалит баланс, достижения, статистику и историю. Товары, кейсы и настройки останутся."),
       confirmButton("Сбросить прогресс", "Точно? Это не отменить", async () => {
@@ -152,7 +178,7 @@ export function missionsView(root, state) {
     const on = el("input", { type: "checkbox", className: "switch", checked: mission.enabled, "aria-label": "Включено", onchange: () => change("enabled", on.checked) });
     return el("div", { className: "mission-row" }, on, field("title", { maxLength: 60, "aria-label": "Название" }), pick("metric", metrics, "Условие"),
       field("target", { type: "number", min: 1, max: 100, "aria-label": "Сколько" }), pick("scope", scopes, "За раунд или матч"),
-      field("reward", { type: "number", min: 0, "aria-label": "Награда" }),
+      field("reward", { type: "number", min: 0, step: "any", "aria-label": "Награда" }),
       confirmButton("Удалить", "Точно?", async () => { await store(settings.missions.pool.filter((m) => m.id !== mission.id)); missionsView(root, state); }, "quiet"));
   };
   const active = state.mission;

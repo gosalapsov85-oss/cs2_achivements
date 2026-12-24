@@ -207,15 +207,22 @@ function editor(root, item) {
       return;
     }
     // Та же формула, что на сервере (casino.case_price).
-    let price = Math.max(1, Math.round(fair / (1 - margin.valueAsNumber / 100)));
-    if (margin.valueAsNumber > 0 && price <= fair) price = Math.floor(fair) + 1;
+    const steps = prizes.every((p) => Number.isInteger(p.value)) ? 1 : 10;
+    let price = Math.max(1, Math.round(fair / (1 - margin.valueAsNumber / 100) * steps));
+    if (margin.valueAsNumber > 0 && price <= fair * steps + 1e-9) price = Math.floor(fair * steps + 1e-9) + 1;
+    price /= steps;
+    if (price < casino.data.min_stake) {
+      summary.className = "summary bad";
+      summary.textContent = `Цена ${num(price)}, а минимум ${num(casino.data.min_stake)}: увеличьте призы`;
+      return;
+    }
     summary.className = "summary";
     summary.replaceChildren("Средний выигрыш ", el("b", {}, num(Math.round(fair * 100) / 100)), ", цена кейса ", el("b", {}, num(price)));
   };
   const addRow = (p = { name: "", value: 100, chance: 0 }) => {
     const row = el("div", { className: "prize-row" },
       el("input", { value: p.name, maxLength: 40, placeholder: "Название", "aria-label": "Название приза" }),
-      el("input", { type: "number", min: 0, step: 1, value: p.value, required: true, "aria-label": "Сколько кредитов" }),
+      el("input", { type: "number", min: 0, step: "any", value: p.value, required: true, "aria-label": "Сколько кредитов" }),
       el("input", { type: "number", min: 0.001, max: 100, step: 0.001, value: p.chance, required: true, "aria-label": "Шанс, %" }),
       el("button", { type: "button", className: "quiet", onclick: () => { row.remove(); calc(); } }, "Убрать"));
     rows.append(row);

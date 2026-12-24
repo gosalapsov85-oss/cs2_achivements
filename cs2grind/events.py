@@ -75,9 +75,10 @@ class MatchLoss:
 
 @dataclass
 class MatchMode:
-    """kind: match (полные награды), deathmatch, workshop, other или "" (не в игре)."""
+    """kind: match (полные награды), deathmatch, workshop, other, farm (не считаем) или "" (не в игре)."""
     kind: str = ""
     competitive: bool = False
+    enemies: int = 0  # сколько врагов в раунде; 0 — враги возрождаются
 
 
 @dataclass

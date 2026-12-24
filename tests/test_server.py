@@ -85,12 +85,10 @@ def test_config_defaults_and_broken_file(tmp_path):
     assert path.read_text() == "{oops"
 
 
-def test_shipped_config_matches_defaults():
-    from pathlib import Path
-
+def test_config_file_appears_on_first_run(tmp_path):
     from cs2grind.config import DEFAULTS
-    shipped = json.loads((Path(__file__).parents[1] / "config.json").read_text(encoding="utf-8"))
-    assert {k: set(v) for k, v in shipped.items()} == {k: set(v) for k, v in DEFAULTS.items()}
+    Config(tmp_path / "config.json")
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8")) == DEFAULTS
 
 
 def test_settings_shop_and_cases_over_http(ctx):

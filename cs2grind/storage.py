@@ -8,6 +8,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .money import money
+
+# Суммы пишутся с точностью до 0,1: SQLite хранит дробное число и в столбце INTEGER.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stats (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS achievements (
@@ -28,6 +31,7 @@ CREATE TABLE IF NOT EXISTS cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
     margin REAL NOT NULL, prizes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS drops (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, source TEXT NOT NULL,
@@ -60,6 +64,7 @@ class Store:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self._veil = (0.0, 0)  # до какого времени и какой выигрыш не показывать
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
@@ -96,7 +101,7 @@ class Store:
             return [dict(zip(names, row)) for row in cursor]
 
     # ---------- статистика и кредиты ----------
-    def stat(self, key: str) -> int:
+    def stat(self, key: str) -> int | float:
         with self.lock:
             row = self._db.execute("SELECT value FROM stats WHERE key = ?", (key,)).fetchone()
         return row[0] if row else 0
@@ -109,14 +114,14 @@ class Store:
         self._db.execute("INSERT OR REPLACE INTO stats VALUES (?, ?)", (key, value))
 
     def add_stat(self, key: str, amount: int = 1) -> int:
-        value = self.stat(key) + amount
+        value = money(self.stat(key) + amount)
         self.set_stat(key, value)
         return value
 
     def raise_stat(self, key: str, value: int) -> None:
         self.set_stat(key, max(value, self.stat(key)))
 
-    def add_credits(self, amount: int, reason: str, kind: str = "game") -> int:
+    def add_credits(self, amount: float, reason: str, kind: str = "game") -> int:
         balance = self.add_stat("balance", amount)
         self._db.execute(
             "INSERT INTO history (ts, amount, reason, balance, kind) VALUES (?, ?, ?, ?, ?)",
@@ -124,7 +129,7 @@ class Store:
         )
         return balance
 
-    def spend(self, amount: int, reason: str, kind: str) -> int:
+    def spend(self, amount: float, reason: str, kind: str) -> int:
         if self.stat("balance") < amount:
             raise NotEnoughCredits
         return self.add_credits(-amount, reason, kind)
@@ -132,9 +137,9 @@ class Store:
     def earned(self) -> int:
         """Заработано в игре: выигрыши кейсов сюда не входят."""
         with self.lock:
-            return self._db.execute(
+            return money(self._db.execute(
                 "SELECT COALESCE(SUM(amount), 0) FROM history WHERE kind = 'game'"
-            ).fetchone()[0]
+            ).fetchone()[0])
 
     def history(self, limit: int = 100, before: int | None = None) -> list[dict]:
         return self._rows("SELECT * FROM history WHERE id < ? ORDER BY id DESC LIMIT ?", (before or 2**62, limit))
@@ -158,7 +163,7 @@ class Store:
     def shop_item(self, item_id: int) -> dict | None:
         return next(iter(self._rows("SELECT * FROM shop_items WHERE id = ?", (item_id,))), None)
 
-    def add_shop_item(self, name: str, price: int, icon: str) -> None:
+    def add_shop_item(self, name: str, price: float, icon: str) -> None:
         self._db.execute("INSERT INTO shop_items (name, price, icon) VALUES (?, ?, ?)", (name, price, icon))
 
     def delete_shop_item(self, item_id: int) -> bool:
@@ -193,7 +198,7 @@ class Store:
     def delete_case(self, case_id: int) -> bool:
         return self._db.execute("DELETE FROM cases WHERE id = ?", (case_id,)).rowcount == 1
 
-    def add_drop(self, source: str, prize: str, cost: int, win: int) -> None:
+    def add_drop(self, source: str, prize: str, cost: float, win: float) -> None:
         self._db.execute(
             "INSERT INTO drops (ts, source, prize, cost, win) VALUES (?, ?, ?, ?, ?)",
             (time.time(), source, prize, cost, win),
@@ -210,14 +215,31 @@ class Store:
         else:
             self._db.execute("INSERT OR REPLACE INTO games VALUES (?, ?)", (key, json.dumps(data)))
 
+    def board(self, key: str) -> dict | None:
+        """Лоты аукциона: не прогресс, при сбросе остаются."""
+        row = next(iter(self._rows("SELECT data FROM boards WHERE id = ?", (key,))), None)
+        return json.loads(row["data"]) if row else None
+
+    def save_board(self, key: str, data: dict) -> None:
+        self._db.execute("INSERT OR REPLACE INTO boards VALUES (?, ?)", (key, json.dumps(data, ensure_ascii=False)))
+
+    def veil(self, amount: float, seconds: float) -> None:
+        """Выигрыш уже зачислен, но до конца прокрутки баланс его не выдаёт."""
+        self._veil = (time.time() + seconds, amount)
+
+    def shown_balance(self) -> int | float:
+        until, amount = self._veil
+        return money(max(0, self.stat("balance") - (amount if time.time() < until else 0)))
+
     def drops(self, limit: int = 20) -> list[dict]:
         return self._rows("SELECT * FROM drops ORDER BY id DESC LIMIT ?", (limit,))
 
     def drop_totals(self) -> dict:
-        return self._rows(
+        row = self._rows(
             "SELECT COUNT(*) AS count, COALESCE(SUM(cost), 0) AS spent, COALESCE(SUM(win), 0) AS won,"
             " COALESCE(MAX(win), 0) AS best FROM drops"
         )[0]
+        return {key: money(value) for key, value in row.items()}
 
     def reset(self) -> None:
         """Стирает прогресс. Товары и кейсы — это настройка, они остаются."""

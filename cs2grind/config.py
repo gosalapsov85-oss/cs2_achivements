@@ -13,7 +13,11 @@ from .events import WEAPONS
 from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
 
+FARM_MAPS = ["stattrak", "stattrack", "stat_track", "farm", "achiev", "boost", "idle", "afk", "autokill"]
+VERSION = 3
+
 DEFAULTS: dict[str, Any] = {
+    "version": VERSION,
     "server": {"host": "127.0.0.1", "port": 3000},
     "gsi": {"auth_token": ""},
     "log": {"path": "", "poll_ms": 100},
@@ -42,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
         "plant": 20,
         "defuse": 30,
         "ninja_defuse": 150,
-        "side_modes": {"deathmatch": 1, "workshop": 0, "other": 0},
+        "side_modes": {"deathmatch": 1, "workshop": 0.1, "other": 0},
     },
     "achievements": {
         "disabled": [],
@@ -62,16 +66,28 @@ DEFAULTS: dict[str, Any] = {
         "eco_money": 2000,
     },
     "missions": {"enabled": True, "drop_chance": 35, "pool": DEFAULT_POOL},
-    "casino": {"daily_bonus": 100, "upgrade_margin": 5, "mines_margin": 5, "big_win": 5},
+    "antifarm": {
+        "enabled": True, "ban_minutes": 5, "kills_per_second": 8,
+        "map_kills": 4000, "map_minutes": 10,  # набралось и то и другое — считаем только после перезахода на карту
+        "maps": FARM_MAPS,  # части названий карт, на которых ничего не считается
+    },
+    "casino": {"min_stake": 10, "daily_bonus": 100, "upgrade_margin": 5, "mines_margin": 5, "big_win": 5},
     "overlay": {
         "position": "top-left", "x": 40, "y": 40, "scale": 1.0, "opacity": 0.95,
         "sound": True, "volume": 0.6, "click_through": True,
         "popups": True, "popup_position": "top-center", "popup_seconds": 5, "popup_scale": 1.0,
-        "margin": 24,
+        "margin": 24, "only_game": True,
     },
     "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
-    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7"},
+    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11"},
+    # Апгрейд по клавише прямо в игре.
+    "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5},
+    "fun": {
+        "mode": "classic", "equal": False, "spin_from": 8, "spin_to": 12, "auto_next": True, "pause": 3, "race_goal": 3,
+        "remove_winner": False, "timer_minutes": 10, "extend_below": 30, "extend_seconds": 60, "spin_on_end": False,
+        "panel": False, "panel_place": "right", "panel_lots": 5, "place": "center", "size": 70, "skin": "rarity",
+    },
 }
 
 
@@ -89,6 +105,13 @@ def _migrate(data: dict) -> dict:
     for old, new in (("knife", "knife"), ("zeus", "taser")):
         if old in economy:
             economy.setdefault("weapons", {}).setdefault(new, economy.pop(old))
+    side = economy.get("side_modes", {})
+    if "version" not in data and side.get("workshop") == 0:  # раньше мастерская не оплачивалась
+        side["workshop"] = DEFAULTS["economy"]["side_modes"]["workshop"]
+    farm = data.get("antifarm", {})
+    farm.pop("kills_per_half_minute", None)
+    if data.get("version", 0) < 3 and farm.get("kills_per_second") == 6:  # прежний порог ловил обычную тренировку
+        farm["kills_per_second"] = DEFAULTS["antifarm"]["kills_per_second"]
     rarity = achievements.pop("rarity_rewards", None)
     if isinstance(rarity, dict):
         rewards = achievements.setdefault("rewards", {})
@@ -131,7 +154,10 @@ class Config:
             if not isinstance(loaded, dict):
                 raise ConfigError(f"{path.name}: ожидался JSON-объект")
         self._data = _merge(DEFAULTS, _migrate(loaded))
+        self._data["version"] = VERSION
         self._data["look"] = full(self._data["look"])
+        if path and not path.exists():
+            self._save()  # чтобы файл было где править
 
     def section(self, name: str) -> dict:
         with self._lock:

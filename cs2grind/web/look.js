@@ -18,7 +18,7 @@ export function applyMenu(m) {
   set("--top-text", light(m.top) ? "#191714" : "#f4f3ee");
   set("--display", `${FONT[m.font]}X, "Segoe UI", sans-serif`);
   set("--body", `${BODY[m.font_small]}, "Segoe UI", sans-serif`);
-  set("--radius", `${m.radius}px`); set("--page", `${m.width}px`); set("--zoom", m.zoom / 100); set("--glow", m.glow / 100);
+  set("--radius", `${m.radius}px`); set("--page", `${m.width}px`); set("--zoom", m.zoom / 100); set("--glow", m.glow / 100); set("--shade", `${m.shade}%`);
   root.style.colorScheme = light(m.bg) ? "light" : "dark";
   Object.assign(root.dataset, { nav: m.nav, tiles: m.tiles, pattern: m.pattern, upper: m.upper });
   fx.amount = m.effects / 100;
@@ -160,7 +160,7 @@ function editPage(section, root, redraw) {
   };
   const place = {
     hud: [choice("Место", "overlay.position", { ...PLACES, custom: "Своё (перетащить мышью)" }), range("Размер всей панели", "overlay.scale", 60, 200), range("Непрозрачность", "overlay.opacity", 20, 100),
-      number("Отступ от края экрана", "overlay.margin", { max: 400 }), toggle("Пропускать клики в игру (F7)", "overlay.click_through")],
+      number("Отступ от края экрана", "overlay.margin", { max: 400 }), toggle("Только когда CS2 на экране", "overlay.only_game"), toggle("Пропускать клики в игру (F7)", "overlay.click_through")],
     cards: [toggle("Показывать карточки", "overlay.popups"), choice("Место", "overlay.popup_position", PLACES), range("Размер карточек", "overlay.popup_scale", 60, 200),
       number("Сколько секунд висят", "overlay.popup_seconds", { min: 2, max: 15 })],
   }[section];

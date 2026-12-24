@@ -8,8 +8,10 @@ from __future__ import annotations
 import datetime as dt
 import math
 import secrets
+import time
 
 from .config import Config
+from .money import floor_money, money, parse
 from .storage import NotEnoughCredits, Store
 
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
@@ -26,13 +28,17 @@ def expected_value(prizes: list[dict]) -> float:
     return sum(p["value"] * p["chance"] for p in prizes) / 100
 
 
-def case_price(prizes: list[dict], margin: float) -> int:
-    """Цена = средний выигрыш / (1 − маржа). Для 50/50 из 150 и 50 с маржой 1% это 101."""
+def case_price(prizes: list[dict], margin: float) -> int | float:
+    """Цена = средний выигрыш / (1 − маржа). Для 50/50 из 150 и 50 с маржой 1% это 101.
+
+    Пока все призы целые, цена тоже целая; с дробными призами шаг цены 0,1.
+    """
     fair = expected_value(prizes)
-    price = max(1, round(fair / (1 - margin / 100)))
-    if margin > 0 and price <= fair:  # округление не должно съедать маржу
-        price = math.floor(fair) + 1
-    return price
+    steps = 1 if all(p["value"] == int(p["value"]) for p in prizes) else 10
+    price = max(1, round(fair / (1 - margin / 100) * steps))
+    if margin > 0 and price <= fair * steps + 1e-9:  # округление не должно съедать маржу
+        price = math.floor(fair * steps + 1e-9) + 1
+    return money(price / steps)
 
 
 def validate_case(data: dict) -> dict:
@@ -48,9 +54,9 @@ def validate_case(data: dict) -> dict:
     prizes = []
     for index, prize in enumerate(raw, 1):
         prize = prize if isinstance(prize, dict) else {}
-        value, chance = prize.get("value"), prize.get("chance")
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10_000_000:
-            raise CasinoError(f"Приз {index}: сумма должна быть целым числом от 0 до 10 000 000")
+        value, chance = parse(prize.get("value"), 0, 10_000_000), prize.get("chance")
+        if value is None:
+            raise CasinoError(f"Приз {index}: нужна сумма от 0 до 10 000 000, не точнее 0,1")
         if isinstance(chance, bool) or not isinstance(chance, (int, float)) or not 0.001 <= chance <= 100:
             raise CasinoError(f"Приз {index}: шанс должен быть от 0,001 до 100%")
         prizes.append({
@@ -77,6 +83,22 @@ def pick(prizes: list[dict]) -> int:
 class Casino:
     def __init__(self, config: Config, store: Store):
         self._config, self._store = config, store
+        self._quick_until = 0.0
+
+    @property
+    def _min_stake(self) -> float:
+        return self._config.section("casino")["min_stake"]
+
+    def _stake(self, value) -> int | float:
+        low = self._min_stake
+        stake = parse(value, low, MAX_AMOUNT)
+        if stake is None:
+            raise CasinoError(f"Минимальная ставка {low:g}, шаг 0,1".replace(".", ","))
+        return stake
+
+    def _check_price(self, price: float) -> None:
+        if price < self._min_stake:
+            raise CasinoError(f"Кейс стоит {price:g}, а минимум {self._min_stake:g}: увеличьте призы".replace(".", ","))
 
     def cases(self) -> list[dict]:
         out = []
@@ -90,11 +112,12 @@ class Casino:
         return {
             "cases": self.cases(), "drops": self._store.drops(), "totals": totals,
             "upgrade_margin": self._config.section("casino")["upgrade_margin"],
-            "big_win": self._config.section("casino")["big_win"], "bonus": self.bonus_state(),
+            "big_win": self._config.section("casino")["big_win"], "min_stake": self._min_stake, "bonus": self.bonus_state(),
         }
 
     def save_case(self, case_id: int | None, data: dict) -> None:
         case = validate_case(data)
+        self._check_price(case_price(case["prizes"], case["margin"]))
         with self._store.transaction():
             if not self._store.save_case(case_id, **case):
                 raise CasinoError("Такого кейса уже нет")
@@ -107,6 +130,7 @@ class Casino:
             if not case:
                 raise CasinoError("Такого кейса уже нет")
             price = case_price(case["prizes"], case["margin"])
+            self._check_price(price)
             if self._store.stat("balance") < price * count:  # нельзя открывать в счёт будущего выигрыша
                 raise NotEnoughCredits
             wins = []
@@ -120,16 +144,16 @@ class Casino:
                 wins.append({"index": index, **prize})
             return {"price": price, "wins": wins, "balance": self._store.stat("balance")}
 
-    def upgrade(self, stake: int, target: int, item_id: int | None = None) -> dict:
+    def upgrade(self, stake: float, target: float, item_id: int | None = None) -> dict:
         """Ставка против суммы или против товара из магазина."""
         item = self._store.shop_item(item_id) if item_id is not None else None
         if item_id is not None:
             if not item:
                 raise CasinoError("Такого товара уже нет")
             target = item["price"]
-        for value in (stake, target):
-            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_AMOUNT:
-                raise CasinoError("Ставка и цель должны быть целыми числами больше нуля")
+        stake, target = self._stake(stake), parse(target, 0.1, MAX_AMOUNT)
+        if target is None:
+            raise CasinoError("Цель: нужно число больше нуля, не точнее 0,1")
         chance = self.upgrade_chance(stake, target)
         if not 0.0001 <= chance <= 0.9:
             raise CasinoError("Шанс должен быть от 0,01% до 90%: измените ставку или цель")
@@ -147,7 +171,26 @@ class Casino:
             return {"won": won, "roll": roll, "chance": chance, "win": target if won else 0,
                     "balance": self._store.stat("balance")}
 
-    def upgrade_chance(self, stake: int, target: int) -> float:
+    def quick_upgrade(self) -> dict:
+        """Апгрейд по клавише: ставка и множитель взяты из настроек, показывает его экран поверх игры."""
+        cfg = self._config.section("quick")
+        with self._store.lock:
+            if time.time() < self._quick_until:
+                raise CasinoError("Апгрейд ещё крутится")
+            balance = self._store.stat("balance")
+            if cfg["stake_mode"] == "all":
+                stake = balance
+            elif cfg["stake_mode"] == "percent":
+                stake = max(self._min_stake, floor_money(balance * cfg["percent"] / 100))
+            else:
+                stake = cfg["stake"]
+            result = self.upgrade(stake, money(math.ceil(stake * cfg["factor"] * 10 - 1e-6) / 10))
+            self._quick_until = time.time() + cfg["seconds"] + 1
+            self._store.veil(result["win"], cfg["seconds"])
+        return {**result, "id": secrets.token_hex(6), "stake": stake, "target": money(stake * cfg["factor"]),
+                "seconds": cfg["seconds"], "started": time.time()}
+
+    def upgrade_chance(self, stake: float, target: float) -> float:
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)
 
     # ---------- мины на C4 ----------
@@ -157,14 +200,14 @@ class Casino:
             return 1.0
         return math.comb(CELLS, opened) / math.comb(CELLS - bombs, opened) * (1 - margin / 100)
 
-    def mines_payout(self, game: dict, opened: int) -> int:
-        return math.floor(game["stake"] * self.mines_multiplier(game["bombs"], opened, game["margin"]) + 1e-9)
+    def mines_payout(self, game: dict, opened: int) -> int | float:
+        return floor_money(game["stake"] * self.mines_multiplier(game["bombs"], opened, game["margin"]))
 
     def mines_view(self) -> dict:
         """Где лежат бомбы, до конца партии не выдаём."""
         game, margin = self._store.game("mines"), self._config.section("casino")["mines_margin"]
         out = {
-            "margin": margin, "game": None, "big_win": self._config.section("casino")["big_win"],
+            "margin": margin, "min_stake": self._min_stake, "game": None, "big_win": self._config.section("casino")["big_win"],
             "ladders": {b: [round(self.mines_multiplier(b, k, margin), 4) for k in range(1, CELLS - b + 1)]
                         for b in range(1, CELLS)},
         }
@@ -177,10 +220,10 @@ class Casino:
             }
         return out
 
-    def mines_start(self, stake: int, bombs: int) -> dict:
-        for value, high, what in ((stake, MAX_AMOUNT, "Ставка"), (bombs, CELLS - 1, "Бомбы")):
-            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
-                raise CasinoError(f"{what}: нужно целое число от 1 до {high}")
+    def mines_start(self, stake: float, bombs: int) -> dict:
+        stake = self._stake(stake)
+        if isinstance(bombs, bool) or not isinstance(bombs, int) or not 1 <= bombs < CELLS:
+            raise CasinoError(f"Бомбы: нужно целое число от 1 до {CELLS - 1}")
         with self._store.transaction():
             if self._store.game("mines"):
                 raise CasinoError("Сначала закончите начатую партию")
@@ -249,11 +292,11 @@ class Casino:
 
     # ---------- магазин ----------
     def add_item(self, data: dict) -> None:
-        name, price = str(data.get("name", "")).strip(), data.get("price")
+        name, price = str(data.get("name", "")).strip(), parse(data.get("price"), 0.1, MAX_AMOUNT)
         if not 1 <= len(name) <= 60:
             raise CasinoError("Название товара: от 1 до 60 символов")
-        if isinstance(price, bool) or not isinstance(price, int) or not 1 <= price <= MAX_AMOUNT:
-            raise CasinoError("Цена должна быть целым числом больше нуля")
+        if price is None:
+            raise CasinoError("Цена: нужно число больше нуля, не точнее 0,1")
         with self._store.transaction():
             self._store.add_shop_item(name, price, str(data.get("icon") or "shopping-bag")[:40])
 

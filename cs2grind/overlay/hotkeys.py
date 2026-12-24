@@ -15,6 +15,15 @@ class Hotkeys(QObject):
     def __init__(self, bindings: dict[str, str], parent: QObject | None = None):
         super().__init__(parent)
         self._listener = None
+        self._bindings: dict[str, str] = {}
+        self.bind(bindings)
+
+    def bind(self, bindings: dict[str, str]) -> None:
+        """Клавиши можно менять в меню без перезапуска."""
+        if bindings == self._bindings:
+            return
+        self.stop()
+        self._bindings = dict(bindings)
         try:
             from pynput import keyboard
 
@@ -35,3 +44,4 @@ class Hotkeys(QObject):
     def stop(self) -> None:
         if self._listener:
             self._listener.stop()
+            self._listener = None

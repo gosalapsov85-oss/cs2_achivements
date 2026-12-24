@@ -10,6 +10,7 @@ from pathlib import Path
 
 from cs2grind.config import Config, ConfigError
 from cs2grind.engine import Engine
+from cs2grind.home import backup, home_dir, prepare
 from cs2grind.preview import Previewer
 from cs2grind.logparser import LogTailer, find_console_log
 from cs2grind.server import PortInUse, create_app, start_server
@@ -27,7 +28,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def setup_logging(data: Path) -> None:
-    data.mkdir(exist_ok=True)
+    data.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
         RotatingFileHandler(data / "app.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     ]
@@ -54,11 +55,14 @@ def enable_previews(previewer: Previewer):
 
 def main() -> int:
     args = parse_args()
-    data = ROOT / "data"
+    data = home_dir()
     setup_logging(data)
     log = logging.getLogger("main")
+    prepare(ROOT, data)
+    backup(data)
+    log.info("Прогресс и настройки: %s", data)
     try:
-        config = Config(ROOT / "config.json")
+        config = Config(data / "config.json")
     except ConfigError as exc:
         log.error("%s", exc)
         return 1
@@ -96,7 +100,7 @@ def main() -> int:
                 previewer.run_pending(wait=1)
         from cs2grind.overlay.app import run_overlay
 
-        return run_overlay(engine, config, ROOT / "sounds", url, previewer)
+        return run_overlay(engine, config, ROOT / "sounds", url, previewer, app.config["ACTIONS"])
     except KeyboardInterrupt:
         return 0
     finally:
