@@ -1,6 +1,7 @@
 import { api, confirmButton, el, fail, fill, icon, iconPicker, num, reduced, sound, toast } from "./ui.js";
 import { casesView, casino, initCasino } from "./casino.js";
 import { funEvent, funView } from "./fun.js";
+import { betsEvent, betsView } from "./bets.js";
 import { lookView, reloadLook } from "./look.js";
 import { minesView } from "./mines.js";
 import { upgradeView } from "./upgrade.js";
@@ -166,7 +167,7 @@ function drawBan() {
 
 // ---------- переходы и обновления ----------
 const VIEWS = { profile: profileView, cases: casesView, upgrade: upgradeView, shop: shopView, debug: debugView,
-  missions: (root) => missionsView(root, app.state), mines: minesView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
+  missions: (root) => missionsView(root, app.state), mines: minesView, bets: betsView, fun: funView, look: lookView, settings: (root, sub) => settingsView(root, sub, app.state) };
 let current = "";
 async function route() {
   const [name, sub] = (location.hash.slice(1) || "profile").split("/");
@@ -217,9 +218,15 @@ source.onmessage = async (message) => {
     if (!inGame) setTimeout(() => toast(won ? `+${num(win)}` : `−${num(stake)}`, { label: won ? "Апгрейд удался" : "Апгрейд: мимо", art: "two-coins", color: won ? "var(--good)" : "var(--bad)" }), seconds * 1000);
     return;
   }
+  if (event.type === "bonus_spin") {
+    const { label, name, started, seconds } = event.spin;
+    if (!inGame) setTimeout(() => { toast(name, { label: `${label}: бесплатный прокрут`, art: "gift-trap", color: "var(--good)" }); refresh(); }, Math.max(0, started + seconds - event.now) * 1000);
+    betsEvent();
+    return;
+  }
+  if (event.type === "bet") betsEvent();
   if (event.type.startsWith("fun")) { funEvent(event); return; }
-  if (event.type === "config") { funEvent(event); }
-  if (event.type === "config") { await reloadSettings(); await reloadLook(); }
+  if (event.type === "config") { funEvent(event); await reloadSettings(); await reloadLook(); }
   else refresh();
 };
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 15000);

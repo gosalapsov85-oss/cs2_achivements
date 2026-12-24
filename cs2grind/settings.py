@@ -15,7 +15,8 @@ CHOICES = {
     "overlay.position": (*CORNERS, "custom"),
     "overlay.popup_position": CORNERS,
     "quick.stake_mode": ("fixed", "percent", "all"),
-    "fun.mode": ("classic", "knockout", "race"), "fun.place": ("left", "center", "right"),
+    "stage.finish": ("random", "smooth", "crawl", "kick"),
+    "fun.mode": ("classic", "knockout", "race", "bracket"), "fun.place": ("left", "center", "right"),
     "fun.panel_place": ("left", "right"), "fun.skin": ("rarity", "theme", "neon"),
 }
 RANGES = {
@@ -28,11 +29,14 @@ RANGES = {
     "fun.spin_from": (1, 300), "fun.spin_to": (1, 300), "fun.pause": (0, 60), "fun.race_goal": (1, 50),
     "fun.timer_minutes": (1, 1440), "fun.extend_below": (0, 3600), "fun.extend_seconds": (0, 3600),
     "fun.panel_lots": (1, 15), "fun.size": (30, 100),
+    "bet.stake": (1, 1_000_000), "bet.max_stake": (1, 1_000_000), "bet.margin": (5, 90), "bet.max_coef": (1.1, 20.0),
+    "bet.match_profit": (0, 10_000_000), "bonus.per_match": (0, 30), "bonus.margin": (0, 90), "bonus.seconds": (3, 12),
 }
-EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "hotkeys")
+EDITABLE = ("economy", "achievements", "missions", "casino", "overlay", "antifarm", "quick", "fun", "stage", "bet", "bonus", "hotkeys")
 HOTKEY = re.compile(r"((ctrl|alt|shift)\+)*(f([1-9]|1\d|2[0-4])|insert|delete|home|end|page_up|page_down|pause|scroll_lock)", re.I)
 # Здесь лежат кредиты, поэтому допустимы десятые доли.
-MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake")
+MONEY = ("economy.", "achievements.rewards.", "achievements.tier_rewards", "casino.daily_bonus", "casino.min_stake", "quick.stake",
+         "bet.stake", "bet.max_stake", "bet.match_profit", "bonus.ace", "bonus.clutch_")
 MAX_REWARD = 1_000_000
 
 

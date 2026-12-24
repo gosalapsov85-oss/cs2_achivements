@@ -15,11 +15,14 @@ from typing import Any, Callable
 
 from .config import Config
 from .money import money, parse
+from .motion import draw
 from .storage import Store
 
 MAX_LOTS = 200
 MAX_SUM = 1_000_000_000
-EMPTY = {"lots": [], "next": 1, "until": None, "left": None, "spin": None, "winner": None, "log": []}
+BRACKET = 16  # больше шестнадцати пар не влезет на экран
+STAGES = {1: "Финал", 2: "Полуфинал", 4: "1/4 финала", 8: "1/8 финала"}
+EMPTY = {"bracket": None, "lots": [], "next": 1, "until": None, "left": None, "spin": None, "winner": None, "log": []}
 
 
 class FunError(ValueError):
@@ -74,7 +77,7 @@ class Fun:
                 "sectors": self._sectors(active, cfg) if active else [],
                 "total": money(sum(lot["sum"] for lot in s["lots"])),
                 "timer": {"running": bool(s["until"]) and self._left() > 0, "until": s["until"], "left": self._left()},
-                "spin": s["spin"], "winner": s["winner"], "log": s["log"], "auto": self._auto is not None,
+                "bracket": self._bracket_view(), "spin": s["spin"], "winner": s["winner"], "log": s["log"], "auto": self._auto is not None,
                 "now": time.time(), "settings": cfg,
             }
 
@@ -138,7 +141,7 @@ class Fun:
                 raise FunError(f"Лотов может быть не больше {MAX_LOTS}")
             if replace:
                 self.halt()
-                s["winner"] = None
+                s["winner"] = s["bracket"] = None
             s["lots"], s["next"] = lots, new_id
             self._raised(before)
             return self._save()
@@ -162,12 +165,15 @@ class Fun:
     def remove(self, lot_id: Any) -> dict:
         with self._lock:
             self._state["lots"].remove(self._lot(lot_id))
+            if self._plays(lot_id):  # из сетки выдернули участника: играем заново
+                self.halt()
+                self._restore()
             return self._save()
 
     def clear(self) -> dict:
         with self._lock:
             self.halt()
-            self._state.update(lots=[], winner=None, spin=None)
+            self._state.update(lots=[], winner=None, spin=None, bracket=None)
             return self._save()
 
     def restore(self) -> dict:
@@ -178,7 +184,7 @@ class Fun:
             return self._save()
 
     def _restore(self) -> None:
-        self._state["winner"] = None
+        self._state["winner"] = self._state["bracket"] = None
         for lot in self._state["lots"]:
             lot.update(out=False, wins=0)
 
@@ -232,6 +238,58 @@ class Fun:
         timer.start()
         return timer
 
+    # ---------- турнирная сетка ----------
+    def _plays(self, lot_id: int) -> bool:
+        return any(lot_id in (pair["a"], pair["b"]) for stage in self._state["bracket"] or [] for pair in stage)
+
+    @staticmethod
+    def _pairs(ids: list[int]) -> list[dict]:
+        """Без пары остаются те, кого не хватило до 2, 4, 8 или 16: они проходят дальше без игры."""
+        size = 2
+        while size < len(ids):
+            size *= 2
+        free = size - len(ids)
+        pairs = [{"a": i, "b": None, "win": i} for i in ids[:free]]
+        rest = ids[free:]
+        pairs += [{"a": a, "b": b, "win": None} for a, b in zip(rest[::2], rest[1::2])]
+        random.shuffle(pairs)
+        return pairs
+
+    def _next_pair(self) -> tuple[dict, str]:
+        """Пара, которая играет сейчас. Новую сетку рисуем сами."""
+        s = self._state
+        if not s["bracket"] or s["winner"]:
+            self._restore()
+            lots = sorted(s["lots"], key=lambda lot: -lot["sum"])[:BRACKET]
+            if len(lots) < 2:
+                raise FunError("Для сетки нужно хотя бы два лота")
+            ids = [lot["id"] for lot in lots]
+            random.shuffle(ids)
+            s["bracket"] = [self._pairs(ids)]
+        stage = s["bracket"][-1]
+        return next(pair for pair in stage if pair["win"] is None), STAGES[len(stage)]
+
+    def _bracket_view(self) -> list[dict] | None:
+        names = {lot["id"]: lot["name"] for lot in self._state["lots"]}
+        return [{"title": STAGES[len(stage)], "pairs": [
+            {"a": names.get(p["a"]), "b": names.get(p["b"]), "win": None if p["win"] is None else "a" if p["win"] == p["a"] else "b"} for p in stage
+        ]} for stage in self._state["bracket"] or []] or None
+
+    def _play_pair(self, pair: dict, winner: int) -> str:
+        """Записать исход. Возвращает «win» для финала и «pass» для остальных пар."""
+        s = self._state
+        pair["win"] = winner
+        self._lot(pair["b"] if winner == pair["a"] else pair["a"])["out"] = True
+        stage = s["bracket"][-1]
+        if any(p["win"] is None for p in stage):
+            return "pass"
+        if len(stage) == 1:
+            s["winner"] = self._lot(winner)["name"]
+            return "win"
+        ids = [p["win"] for p in stage]
+        s["bracket"].append([{"a": a, "b": b, "win": None} for a, b in zip(ids[::2], ids[1::2])])
+        return "pass"
+
     # ---------- колесо ----------
     @staticmethod
     def _sectors(active: list[dict], cfg: dict) -> list[dict]:
@@ -255,16 +313,24 @@ class Fun:
             if self._auto:
                 self._auto.cancel()
                 self._auto = None
-            mode = cfg["mode"]
+            mode, pair, stage = cfg["mode"], None, ""
+            if mode == "bracket":
+                pair, stage = self._next_pair()
+            elif s["bracket"]:  # ушли из сетки в другой режим: лоты возвращаются
+                self._restore()
             active = [lot for lot in s["lots"] if not lot["out"]]
             finished = mode != "classic" and s["winner"]
             if finished or (mode == "knockout" and len(active) < 2):  # новая игра теми же лотами
                 self._restore()
                 active = list(s["lots"])
+            if pair:
+                active = [self._lot(pair["a"]), self._lot(pair["b"])]
             if len(active) < 2:
                 raise FunError("Для колеса нужно хотя бы два лота" if len(s["lots"]) < 2
                                else "Остался один лот: верните выбывших")
             sectors = self._sectors(active, cfg)
+            if pair:  # два лота чередуются по кругу: до конца не видно, на ком встанет
+                sectors = [{**sector, "share": sector["share"] / 6} for _ in range(6) for sector in sectors]
             roll = secrets.randbelow(10**9) / 10**9
             edges = list(accumulate(sector["share"] for sector in sectors))
             index = min(bisect_right(edges, roll), len(sectors) - 1)
@@ -278,6 +344,8 @@ class Fun:
                 result = "out"
                 if len(active) == 1:
                     s["winner"] = active[0]["name"]
+            elif pair:
+                result = self._play_pair(pair, hit["id"])
             elif mode == "race":
                 hit["wins"] += 1
                 result = "point"
@@ -293,11 +361,13 @@ class Fun:
             seconds = round(random.uniform(low, high), 2)
             last = s["spin"]
             # Стартуем оттуда, где колесо остановилось в прошлый раз.
-            turns = round(3 + seconds * 0.55) + ((last["roll"] if last else 0) - roll) % 1
+            turns = round(3 + seconds * 0.6) + ((last["roll"] if last else 0) - roll) % 1
             s["spin"] = {
                 "id": secrets.token_hex(6), "sectors": sectors, "index": index, "roll": roll, "turns": turns,
                 "seconds": seconds, "started": time.time(), "mode": mode, "result": result, "name": hit["name"],
                 "wins": hit["wins"], "goal": cfg["race_goal"], "left": len(active), "winner": s["winner"],
+                "ease": draw(self._config.section("stage")["finish"]),
+                "stage": f"{stage}: {active[0]['name']} против {active[1]['name']}" if pair else "",
             }
             if mode != "classic" and cfg["auto_next"] and not s["winner"]:
                 self._auto = self._later(seconds + cfg["pause"], self._next)

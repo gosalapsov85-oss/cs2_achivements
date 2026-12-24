@@ -3,7 +3,7 @@ import { api, audio, burst, el, fill, icon, num, reduced, sound } from "./ui.js"
 import { reloadSettings } from "./settings.js";
 import { reloadLook } from "./look.js";
 import { TICKS, drawDial, zoneColor } from "./upgrade.js";
-import { clockText, lotColor, playWheel, verdict } from "./wheel.js";
+import { clockText, lotColor, playWheel, travelled, verdict } from "./wheel.js";
 
 const $ = (id) => document.getElementById(id);
 const mute = new URLSearchParams(location.search).has("mute");
@@ -41,7 +41,7 @@ function quick(spin) {
   let last = -1, before = 0;
   const frame = () => {
     if (quickId !== spin.id || box.hidden) return;
-    const t = reduced ? 1 : Math.min(1, Math.max(0, (clock() - spin.started) / spin.seconds)), at = to * (1 - (1 - t) ** 4.2), speed = at - before;
+    const t = reduced ? 1 : Math.min(1, Math.max(0, (clock() - spin.started) / spin.seconds)), at = travelled(t, to, spin.ease), speed = at - before;
     before = at;
     const tick = Math.floor(at * TICKS);
     if (tick !== last) { last = tick; sound.tick(); }
@@ -68,14 +68,15 @@ async function spinWheel(spin) {
   wheelUntil = end + linger;
   wheel?.stop();
   const { settings } = fun, box = $("wheel"), canvas = el("canvas"), name = el("strong"), note = el("span"), said = el("div", { className: "wheel-said" }, note, name);
-  note.textContent = { classic: "Крутим", knockout: "Кто вылетит", race: `До ${spin.goal} побед` }[spin.mode];
-  box.className = settings.place;
-  box.style.setProperty("--size", settings.size / 100);
+  note.textContent = { classic: "Крутим", knockout: "Кто вылетит", race: `До ${spin.goal} побед`, bracket: spin.stage, bonus: `${spin.label}: бесплатный прокрут` }[spin.mode];
+  const bonus = spin.mode === "bonus";
+  box.className = bonus ? "center" : settings.place;
+  box.style.setProperty("--size", bonus ? 0.5 : settings.size / 100);
   fill(box, canvas, said);
   box.hidden = false;
   announce();
   sound.start();
-  const mine = wheel = playWheel(canvas, spin, clock, settings.skin, (sector) => { name.textContent = sector.name; });
+  const mine = wheel = playWheel(canvas, spin, clock, bonus ? "rarity" : settings.skin, (sector) => { name.textContent = sector.name; });
   const seen = await mine.done;
   if (wheel !== mine) return;
   const result = verdict(spin);
@@ -128,6 +129,7 @@ source.onmessage = async (message) => {
   try {
     if (event.type === "quick") quick(event.spin);
     else if (event.type === "fun_spin") { fun ??= await api("/api/fun"); fun.spin = event.spin; spinWheel(event.spin); }
+    else if (event.type === "bonus_spin") { fun ??= await api("/api/fun"); spinWheel(event.spin); }
     else if (event.type === "fun_time" && fun?.settings.panel) sound.defuse();
     else if (event.type === "fun") { fun = await api("/api/fun"); auction(); announce(); }
     else if (event.type === "config") { await reloadSettings(); await reloadLook(true); hush(); await load(); }

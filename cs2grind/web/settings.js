@@ -10,14 +10,14 @@ export function applySettings(next) {
 applySettings(settings);
 export const reloadSettings = async () => applySettings(await api("/api/settings"));
 
-async function save(path, value) {
+export async function save(path, value) {
   try { applySettings(await api("/api/settings", "POST", { path, value })); return true; }
   catch (error) { fail(error); return false; }
 }
 const at = (path) => path.split(".").reduce((node, key) => node[key], settings);
 
 export function number(label, path, { min = 0, max = 1000000, step = 1, art } = {}) {
-  if (/^(economy\.|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor))/.test(path)) step = "any"; // кредиты бывают дробными
+  if (/^(economy\.|achievements\.rewards|casino\.(daily_bonus|min_stake)|quick\.(stake|factor)|bet\.(?!margin)|bonus\.(ace|clutch))/.test(path)) step = "any"; // кредиты бывают дробными
   const input = el("input", { type: "number", min, max, step, value: at(path) });
   input.onchange = async () => { if (!await save(path, input.valueAsNumber)) input.value = at(path); };
   return el("label", { className: "line" }, art && icon(art), el("span", {}, label), input);
@@ -55,7 +55,7 @@ export function hotkey(label, action) {
   button.onclick = () => { button.textContent = "Жми клавишу"; button.classList.add("armed"); button.onblur = finish; button.focus(); addEventListener("keydown", listen, true); };
   return el("div", { className: "line" }, el("span", {}, label), button);
 }
-const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
+export const group = (title, ...lines) => el("section", { className: "panel" }, el("h2", {}, title), ...lines);
 export const PLACES = { "top-left": "Слева сверху", "top-center": "Сверху по центру", "top-right": "Справа сверху",
   "bottom-left": "Слева снизу", "bottom-center": "Снизу по центру", "bottom-right": "Справа снизу" };
 
@@ -129,7 +129,10 @@ function otherPage() {
       number("Предел убийств на карте", "antifarm.map_kills", { min: 10 }), number("И не раньше чем через, минут", "antifarm.map_minutes", { max: 1440 }),
       el("p", { className: "muted" }, "Карты, на которых ничего не считаем: части названий через запятую."), maps),
     group("Клавиши", el("p", { className: "muted" }, "Нажми на кнопку, потом на клавишу. Backspace убирает, Esc отменяет."), hotkey("Меню", "settings"), hotkey("Показать или скрыть панель", "toggle_overlay"),
-      hotkey("Двигать панель мышью", "click_through"), hotkey("Апгрейд прямо в игре", "upgrade"), hotkey("Крутить колесо", "wheel")),
+      hotkey("Двигать панель мышью", "click_through"), hotkey("Апгрейд прямо в игре", "upgrade"), hotkey("Крутить колесо", "wheel"), hotkey("Ставка на раунд", "bet")),
+    group("Прокруты в игре", el("p", { className: "muted" }, "Если во время прокрута падает FPS, выключи 60 кадров, потом включи «Максимум FPS»."),
+      toggle("60 кадров в секунду", "stage.smooth"), toggle("Конфетти", "stage.confetti"), toggle("Максимум FPS", "stage.light"),
+      choice("Как останавливается", "stage.finish", { random: "Каждый раз по-разному", smooth: "Плавно", crawl: "Еле доползает", kick: "Последний рывок" })),
     group("Звук", toggle("Звук", "overlay.sound"), range("Громкость", "overlay.volume", 0, 100)),
     group("Азартное", number("Минимальная ставка", "casino.min_stake", { min: 1 }), number("Бонус дня", "casino.daily_bonus"), number("Маржа апгрейда, %", "casino.upgrade_margin", { max: 90 }),
       number("Маржа C4, %", "casino.mines_margin", { max: 90 }),

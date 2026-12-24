@@ -14,7 +14,7 @@ from .look import DEFAULT_LOOK, full
 from .missions import DEFAULT_POOL
 
 FARM_MAPS = ["stattrak", "stattrack", "stat_track", "farm", "achiev", "boost", "idle", "afk", "autokill"]
-VERSION = 3
+VERSION = 4
 
 DEFAULTS: dict[str, Any] = {
     "version": VERSION,
@@ -80,9 +80,16 @@ DEFAULTS: dict[str, Any] = {
     },
     "look": DEFAULT_LOOK,  # описание каждого параметра в look.py
     "looks": [],  # сохранённые интерфейсы: {"name": ..., "look": {...}}
-    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11"},
+    "hotkeys": {"toggle_overlay": "F9", "settings": "F8", "click_through": "F7", "upgrade": "F6", "wheel": "F11", "bet": "Insert"},
     # Апгрейд по клавише прямо в игре.
     "quick": {"stake_mode": "fixed", "stake": 100, "percent": 10, "factor": 2.0, "seconds": 5},
+    # Экран поверх игры: ниже частота и меньше эффектов — больше FPS в CS2.
+    "stage": {"smooth": True, "confetti": True, "light": False, "finish": "random"},
+    "bet": {"stake": 50, "max_stake": 500, "margin": 20, "max_coef": 3.0, "match_profit": 1000},
+    "bonus": {
+        "enabled": True, "per_match": 3, "margin": 20, "seconds": 5,
+        "ace": 100, "clutch_2": 40, "clutch_3": 80, "clutch_4": 160, "clutch_5": 300,
+    },
     "fun": {
         "mode": "classic", "equal": False, "spin_from": 8, "spin_to": 12, "auto_next": True, "pause": 3, "race_goal": 3,
         "remove_winner": False, "timer_minutes": 10, "extend_below": 30, "extend_seconds": 60, "spin_on_end": False,
@@ -112,6 +119,9 @@ def _migrate(data: dict) -> dict:
     farm.pop("kills_per_half_minute", None)
     if data.get("version", 0) < 3 and farm.get("kills_per_second") == 6:  # прежний порог ловил обычную тренировку
         farm["kills_per_second"] = DEFAULTS["antifarm"]["kills_per_second"]
+    keys = data.get("hotkeys", {})
+    if "bet" not in keys and any(str(key).lower() == "insert" for key in keys.values()):
+        keys["bet"] = ""  # Insert уже занят, свою клавишу назначат в меню
     rarity = achievements.pop("rarity_rewards", None)
     if isinstance(rarity, dict):
         rewards = achievements.setdefault("rewards", {})

@@ -4,6 +4,7 @@ from __future__ import annotations
 import queue
 import signal
 import sys
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -17,8 +18,9 @@ from ..preview import Previewer
 from .game import GameWindow
 from .hotkeys import Hotkeys
 from .hud import Hud
-from .menu import Menu, Stage, open_menu, open_stage
+from .menu import Menu, open_menu
 from .popups import Popups
+from .reels import AuctionWindow, DialWindow, WheelWindow
 from .samples import render
 from .sound import Sounds
 from .theme import icon, load_fonts, shape_path
@@ -28,7 +30,7 @@ class Overlay(QObject):
     preview_asked = pyqtSignal()
 
     def __init__(self, engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer | None = None,
-                 actions: dict[str, Callable[[], None]] | None = None):
+                 actions: dict[str, Callable[[], None]] | None = None, views: dict[str, Callable[[], dict]] | None = None):
         super().__init__()
         self.engine, self.config, self.profile_url = engine, config, profile_url
         load_fonts()
@@ -41,8 +43,11 @@ class Overlay(QObject):
         self.popups.on_show = self.sounds.play
         self.hud.dragged.connect(self._on_dragged)
         self.menu_window: Menu | None = None
-        self.stage: Stage | None = None
-        self.actions = actions or {}  # апгрейд и колесо по клавише
+        self.actions, self.views = actions or {}, views or {}  # апгрейд, колесо и ставка по клавише
+        self.wheel, self.bonus, self.dial = WheelWindow(self.sounds.play), WheelWindow(self.sounds.play), DialWindow(self.sounds.play)
+        self.auction = AuctionWindow()
+        for reel in (self.wheel, self.bonus, self.dial):
+            reel.done = self._spin_done
         self._position = cfg["position"]
         self.visible = True
         if previewer:  # сигнал из потока Flask доставляется в главный поток
@@ -101,9 +106,8 @@ class Overlay(QObject):
                 event = self.channel.get_nowait()
             except queue.Empty:
                 break
-            if event["type"] in ("quick", "fun_spin", "fun", "fun_time"):
-                if event["type"] != "fun" or self.config.section("fun")["panel"]:
-                    self._need_stage()
+            if event["type"] in ("quick", "fun_spin", "bonus_spin", "fun", "fun_time"):
+                self._on_reel(event)
                 continue  # баланс не обновляем: он выдал бы исход до конца прокрутки
             if event["type"] == "config":
                 self._on_config()
@@ -118,6 +122,16 @@ class Overlay(QObject):
             dirty = True
         if dirty:
             self.hud.set_state(self.engine.snapshot())
+
+    def _on_reel(self, event: dict) -> None:
+        if event["type"] == "fun":
+            self._show_auction()
+        elif event["type"] == "fun_time":
+            if self._shown():
+                self.sounds.play("mission_done")
+        else:
+            self._show_reels()
+            {"quick": self.dial, "fun_spin": self.wheel, "bonus_spin": self.bonus}[event["type"]].push(event["spin"])
 
     def _show_event(self, event: dict) -> None:
         kind = event["type"]
@@ -151,8 +165,7 @@ class Overlay(QObject):
     def _on_config(self) -> None:
         """Настройки поменяли в меню."""
         self.hotkeys.bind(self.config.section("hotkeys"))
-        if self.config.section("fun")["panel"]:
-            self._need_stage()
+        self._show_auction()
         cfg = self.config.section("overlay")
         if cfg["position"] == "custom" and self._position != "custom":  # панель остаётся там, где стояла
             self.change({"x": self.hud.x(), "y": self.hud.y()})
@@ -162,8 +175,8 @@ class Overlay(QObject):
     def _raise(self) -> None:
         if self._menu_open():
             return  # не перекрываем меню
-        for window in (self.stage, self.hud, self.popups):
-            if window and window.isVisible():
+        for window in (self.auction, self.hud, self.wheel, self.bonus, self.dial, self.popups):
+            if window.isVisible():
                 window.raise_()
 
     # ---------- действия ----------
@@ -172,31 +185,34 @@ class Overlay(QObject):
             "toggle_overlay": self.toggle_overlay, "settings": self.toggle_menu,
             "click_through": self.toggle_click_through,
             "upgrade": lambda: self._play("upgrade"), "wheel": lambda: self._play("wheel"),
+            "bet": lambda: self._play("bet"),
         }.get(name, lambda: None)()
 
     def _play(self, name: str) -> None:
         """Клавиша слышна во всей Windows: если игра свёрнута, ставку не делаем."""
         if name in self.actions and (self.game.active or self._menu_open() or not self.game.found):
-            self._need_stage()
             self.actions[name]()
 
-    def _need_stage(self) -> None:
-        if not self.stage and (stage := open_stage(f"{self.profile_url}/stage?game=1")):
-            self.stage = stage
-            stage.wanted.connect(lambda _: self._show_stage())
+    def _spin_done(self) -> None:
+        """Докрутилось: теперь баланс и таблица могут показать итог."""
+        self.hud.set_state(self.engine.snapshot())
+        self._show_auction()
 
-    def _show_stage(self) -> None:
-        if not self.stage:
-            return
-        want = self.stage.want
-        # Колесо в открытом меню и так видно, а апгрейд по клавише показываем и поверх меню.
-        shown = bool(want) and (self._shown() or (want == "quick" and self._menu_open()))
-        if shown:
-            self.stage.cover(self.game.area)
-        if self.stage.isVisible() != shown:
-            self.stage.setVisible(shown)
-            if shown:
-                self.stage.raise_()
+    def _show_auction(self) -> None:
+        view = self.views["fun"]() if "fun" in self.views and self.config.section("fun")["panel"] else None
+        spin = view and view["spin"]
+        if spin and time.time() < spin["started"] + spin["seconds"]:
+            return  # не выдаём, кто вылетел: таблицу обновит _spin_done
+        self.auction.show_view(view)
+
+    def _show_reels(self) -> None:
+        shown = self._shown()
+        # Колесо в открытом меню и так видно, а апгрейд и бесплатный прокрут показываем и поверх меню.
+        over = shown or self._menu_open()
+        self.dial.allow(over)
+        self.bonus.allow(over)
+        self.wheel.allow(shown)
+        self.auction.allow(shown)
 
     def toggle_overlay(self) -> None:
         self.visible = not self.visible
@@ -221,11 +237,9 @@ class Overlay(QObject):
             self.hud.setVisible(shown)
         if not shown:
             self.popups.clear()
-        self._show_stage()
+        self._show_reels()
 
     def _on_game(self) -> None:
-        if self.game.found:  # страница загружается заранее, чтобы первая прокрутка началась сразу
-            self._need_stage()
         if not self._menu_open():
             self.apply()
 
@@ -283,17 +297,22 @@ class Overlay(QObject):
             self.hud.movable = not cfg["click_through"]
             self.hud.set_click_through(cfg["click_through"])
         look = self.config.section("look")
-        self.hud.area = self.popups.area = self.game.area
+        for window in (self.hud, self.popups, self.wheel, self.bonus, self.dial, self.auction):
+            window.area = self.game.area
+        self.wheel.fun = self.config.section("fun")
+        for reel in (self.wheel, self.bonus, self.dial):
+            reel.configure(self.config.section("stage"))
         self.hud.apply(cfg, look["hud"])
         self.popups.apply(cfg, look["cards"])
         self.sounds.set_volume(cfg["volume"] if cfg["sound"] else 0)
         self._show_windows()
 
     def close(self) -> None:
-        for window in (self.menu_window, self.stage):
-            if window:
-                window.shutdown()
-        self.menu_window = self.stage = None
+        if self.menu_window:
+            self.menu_window.shutdown()
+            self.menu_window = None
+        for reel in (self.wheel, self.bonus, self.dial):
+            reel.reset()
         self._save()
         self.hotkeys.stop()
         self.engine.bus.unsubscribe(self.channel)
@@ -301,10 +320,10 @@ class Overlay(QObject):
 
 
 def run_overlay(engine: Engine, config: Config, sounds: Path, profile_url: str, previewer: Previewer,
-                actions: dict[str, Callable[[], None]]) -> int:
+                actions: dict[str, Callable[[], None]], views: dict[str, Callable[[], dict]]) -> int:
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    overlay = Overlay(engine, config, sounds, profile_url, previewer, actions)
+    overlay = Overlay(engine, config, sounds, profile_url, previewer, actions, views)
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     code = app.exec()
     overlay.close()

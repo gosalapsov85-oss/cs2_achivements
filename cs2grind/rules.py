@@ -101,6 +101,9 @@ class Rules:
         ban = self.store.game("ban")
         return ban if ban and ban["until"] > time.time() else None
 
+    def paused(self) -> bool:
+        return self._watch.worn or self.ban() is not None
+
     def lift_ban(self) -> None:
         with self.store.transaction():
             self.store.save_game("ban", None)

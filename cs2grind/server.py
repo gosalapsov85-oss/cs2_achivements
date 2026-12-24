@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
+from .bets import Bets
 from .casino import Casino, CasinoError
 from .config import Config
 from .debug import SCENARIOS, STYLES, preview
@@ -51,6 +52,8 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
     app = Flask(__name__, static_folder=None)
     casino = Casino(config, store)
     fun = Fun(config, store, engine.bus.publish)
+    bets = Bets(config, store, engine.bus.publish, engine.match, engine.rules.paused)
+    engine.listeners.append(bets.on_fact)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # картинка C4
 
     @app.before_request
@@ -297,12 +300,23 @@ def create_app(engine: Engine, store: Store, config: Config, debug: bool = False
         except CasinoError as error:
             engine.bus.publish({"type": "notice", "title": str(error), "label": "Апгрейд", "icon": "two-coins"})
 
-    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin}  # для горячих клавиш
+    app.config["ACTIONS"] = {"upgrade": quick_key, "wheel": fun.try_spin, "bet": bets.place_by_key}  # для горячих клавиш
+    app.config["VIEWS"] = {"fun": fun.view}
 
     @app.post("/api/casino/quick")
     def casino_quick():
         quick_upgrade()
         return jsonify(ok=True)  # исход виден только на экране
+
+    # ---------- ставка на раунд ----------
+    @app.get("/api/bets")
+    def bets_view():
+        return jsonify(bets.view())
+
+    @app.post("/api/bets")
+    def bets_place():
+        bets.place(body().get("stake"))
+        return jsonify(bets.view())
 
     # ---------- аукцион и колесо ----------
     @app.get("/api/stage")

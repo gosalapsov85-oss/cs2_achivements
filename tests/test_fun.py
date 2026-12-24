@@ -162,7 +162,7 @@ def test_quick_upgrade_hides_the_win_until_the_end():
         assert rules.snapshot()["balance"] == before - 100  # и выигрыш, и проигрыш выглядят одинаково
         with pytest.raises(CasinoError):
             casino.quick_upgrade()
-        casino._quick_until, store._veil = 0, (0, 0)
+        casino._quick_until, store._veils = 0, []
         assert rules.snapshot()["balance"] == before - 100 + result["win"]
 
 
@@ -206,3 +206,43 @@ def test_api_and_key_actions():
     assert web.delete("/api/fun/lots/1").status_code == 200
     assert web.get("/api/stage").json["fun"]["lots"] and b"stage.js" in web.get("/stage").data
     assert web.post("/api/casino/quick").status_code == 402
+
+
+# ---------- турнирная сетка ----------
+@pytest.mark.parametrize("count, games", [(2, 1), (3, 2), (5, 4), (8, 7), (16, 15), (20, 15)])
+def test_bracket_plays_to_the_champion(make, count, games):
+    fun = make(mode="bracket")
+    fun.add(lots(*range(1, count + 1)))
+    winner = finish(fun)
+    view = fun.view()
+    played = [p for stage in view["bracket"] for p in stage["pairs"] if p["b"]]
+    assert len(played) == games and all(p["win"] for p in played)
+    final = view["bracket"][-1]
+    assert final["title"] == "Финал" and final["pairs"][0][final["pairs"][0]["win"]] == winner
+    fun.spin()  # новая сетка, а не продолжение старой
+    assert len(fun.view()["bracket"]) <= 2
+
+
+def test_bracket_pair_follows_the_sums(make):
+    fun, won = make(mode="bracket"), 0
+    fun.add(lots(80, 20))
+    for _ in range(600):
+        fun.spin()
+        stop(fun)
+        won += fun._state["winner"] == "Лот 1"
+    assert 420 < won < 540
+    assert len(fun._state["spin"]["sectors"]) == 12
+
+
+def test_bracket_survives_edits(make):
+    fun = make(mode="bracket")
+    fun.add(lots(1, 1, 1, 1))
+    fun.spin()
+    stop(fun)
+    fun.remove(1)
+    assert fun.view()["bracket"] is None and not any(lot["out"] for lot in fun.view()["lots"])
+    fun.spin()
+    stop(fun)
+    fun._config.update("fun", mode="classic")
+    fun.spin()
+    assert fun.view()["bracket"] is None and len(fun.view()["spin"]["sectors"]) == 3

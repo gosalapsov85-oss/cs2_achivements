@@ -1,13 +1,14 @@
 // Развлечения: аукцион и колесо. Состояние общее с экраном в игре и OBS, хранит его сервер.
 import { api, burst, confirmButton, el, fail, fill, num, sound, toast } from "./ui.js";
 import { pct } from "./casino.js";
-import { choice, hotkey, number, toggle } from "./settings.js";
+import { choice, hotkey, number, save, toggle } from "./settings.js";
 import { clockText, drawWheel, lotColor, makeDisc, playWheel, verdict } from "./wheel.js";
 
-const MODES = { classic: "Обычное", knockout: "На выбывание", race: "До нескольких побед" };
+const MODES = { classic: "Обычное", knockout: "На выбывание", race: "До нескольких побед", bracket: "Турнирная сетка" };
 const ABOUT = {
   classic: "Одна прокрутка, один победитель.",
   knockout: "Каждый раз один лот вылетает, побеждает последний. Чем больше сумма, тем реже лот выпадает: шанс победить такой же, как на обычном колесе.",
+  bracket: "Лоты разбиваются на пары, проигравший вылетает. Играют до 16 лотов с самыми большими суммами. Кому не хватило пары, проходит дальше.",
   race: "Лот набирает победы. Кто первым наберёт нужное число, тот и выиграл.",
 };
 const LISTS = {
@@ -30,7 +31,7 @@ export async function funView(root) {
   const halt = el("button", { type: "button", hidden: true }, "Остановить серию");
   const run = el("button", { type: "button", className: "primary" });
   const modes = el("div", { className: "chips", role: "group", "aria-label": "Режим колеса" }), about = el("p", { className: "muted" });
-  const log = el("div");
+  const log = el("div"), tree = el("div", { className: "bracket" });
 
   const act = async (url, method = "POST", body) => {
     try { take(await api(url, method, body)); return true; } catch (error) { fail(error); return false; }
@@ -52,7 +53,7 @@ export async function funView(root) {
     go.disabled = true;
     halt.hidden = !data.auto;
     said.className = "wheel-said";
-    note.textContent = MODES[spin.mode];
+    note.textContent = spin.stage || MODES[spin.mode];
     sound.start();
     const mine = playing = playWheel(canvas, spin, clock, data.settings.skin, (sector) => { name.textContent = sector.name; });
     const seen = await mine.done;
@@ -87,7 +88,7 @@ export async function funView(root) {
     plus.onchange = () => { const add = Number(plus.value.replace(",", ".")); plus.value = ""; if (add) act(`/api/fun/lots/${lot.id}`, "PATCH", { add }); };
     return el("div", { className: `lot${lot.out ? " out" : ""}`, c: lotColor(lot.id, data.settings.skin) },
       el("b", { className: "lot-place" }, lot.out ? "×" : place), title, sum, plus,
-      el("span", { className: "lot-chance" }, lot.out ? "выбыл" : data.settings.mode === "race" && lot.wins ? `${lot.wins} из ${data.settings.race_goal}` : pct(Math.round(lot.chance * 1000) / 10)),
+      el("span", { className: "lot-chance" }, lot.out ? "выбыл" : data.settings.mode === "bracket" ? "" : data.settings.mode === "race" && lot.wins ? `${lot.wins} из ${data.settings.race_goal}` : pct(Math.round(lot.chance * 1000) / 10)),
       lot.out ? el("button", { type: "button", className: "quiet small", onclick: () => act(`/api/fun/lots/${lot.id}`, "PATCH", { out: false }) }, "Вернуть")
         : el("button", { type: "button", className: "quiet small", "aria-label": `Убрать ${lot.name}`, onclick: () => act(`/api/fun/lots/${lot.id}`, "DELETE") }, "Убрать"));
   }
@@ -99,9 +100,15 @@ export async function funView(root) {
         : el("p", { className: "muted" }, "Лотов пока нет. Впишите первый или возьмите готовый список ниже."));
     }
     total.textContent = data.lots.length ? `Лотов: ${data.lots.length}, всего ${num(data.total)}` : "";
-    fill(modes, Object.entries(MODES).map(([id, label]) => el("button", { type: "button", "aria-pressed": String(settings.mode === id), onclick: async () => {
-      try { await api("/api/settings", "POST", { path: "fun.mode", value: id }); take(await api("/api/fun")); } catch (error) { fail(error); }
-    } }, id === "race" ? `До ${settings.race_goal} побед` : label)));
+    const goals = [...new Set([2, 3, settings.race_goal])].sort((a, b) => a - b);
+    const options = [["classic", MODES.classic], ["knockout", MODES.knockout], ...goals.map((n) => ["race", `До ${n} побед`, n]), ["bracket", MODES.bracket]];
+    fill(modes, options.map(([id, label, goal]) => el("button", { type: "button", "aria-pressed": String(settings.mode === id && (!goal || goal === settings.race_goal)), onclick: async () => {
+      try { if (goal) await save("fun.race_goal", goal); await api("/api/settings", "POST", { path: "fun.mode", value: id }); take(await api("/api/fun")); } catch (error) { fail(error); }
+    } }, label)));
+    fill(tree, settings.mode === "bracket" && data.bracket && data.bracket.map((stage) => el("section", {}, el("h3", {}, stage.title), el("div", { className: "bracket-pairs" }, stage.pairs.map((pair) => {
+      const side = (key) => el("span", { className: pair.win === key ? "won" : pair.win ? "lost" : "" }, pair[key] || "без пары");
+      return el("div", { className: "bracket-pair" }, side("a"), side("b"));
+    })))));
     about.textContent = ABOUT[settings.mode];
     go.disabled = data.lots.length < 2;
     halt.hidden = !data.auto;
@@ -162,7 +169,7 @@ export async function funView(root) {
           confirmButton("Убрать все лоты", "Точно убрать?", () => act("/api/fun/clear"), "quiet"))),
       el("section", { className: "wheel-side" }, modes, about, canvas, said,
         el("div", { className: "controls" }, go, halt, el("button", { type: "button", className: "quiet", onclick: () => act("/api/fun/restore") }, "Вернуть всех")), log)),
-    settings);
+    tree, settings);
 
   const self = page = { event: async (event) => {
     if (event.type === "fun_spin") { offset = event.now - Date.now() / 1000; data = { ...data, spin: event.spin }; play(event.spin); return; }

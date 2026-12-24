@@ -12,6 +12,7 @@ import time
 
 from .config import Config
 from .money import floor_money, money, parse
+from .motion import draw
 from .storage import NotEnoughCredits, Store
 
 CHANCE_STEP = 1000  # шансы хранятся в процентах с точностью до 0.001
@@ -188,7 +189,7 @@ class Casino:
             self._quick_until = time.time() + cfg["seconds"] + 1
             self._store.veil(result["win"], cfg["seconds"])
         return {**result, "id": secrets.token_hex(6), "stake": stake, "target": money(stake * cfg["factor"]),
-                "seconds": cfg["seconds"], "started": time.time()}
+                "seconds": cfg["seconds"], "started": time.time(), "ease": draw(self._config.section("stage")["finish"])}
 
     def upgrade_chance(self, stake: float, target: float) -> float:
         return stake / target * (1 - self._config.section("casino")["upgrade_margin"] / 100)

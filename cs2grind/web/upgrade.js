@@ -1,6 +1,7 @@
 // Апгрейд: ставка против суммы или товара. Исход приходит с сервера до прокрутки, колесо его только показывает.
 import { api, burst, el, fail, fill, icon, num, reduced, sound, tenth, toast } from "./ui.js";
-import { choice, hotkey, number } from "./settings.js";
+import { choice, hotkey, number, settings } from "./settings.js";
+import { drawEase, travelled } from "./wheel.js";
 import { app, bigWin, casino, pct } from "./casino.js";
 
 export const TICKS = 72;
@@ -91,10 +92,10 @@ export async function upgradeView(root) {
   goalKind.onchange = () => { item = shop.items.find((i) => String(i.id) === goalKind.value) || null; reset(); };
 
   const turn = (to, c) => new Promise((done) => {
-    const from = angle, start = performance.now(), length = reduced ? 1 : 7200;
+    const from = angle, start = performance.now(), length = reduced ? 1 : 7200, ease = drawEase(settings.stage.finish);
     let last = -1, before = from, beat = 0;
     const frame = (now) => {
-      const t = Math.min(1, (now - start) / length), at = from + (to - from) * (1 - (1 - t) ** 4.6), speed = at - before;
+      const t = Math.min(1, (now - start) / length), at = from + travelled(t, to - from, ease), speed = at - before;
       before = at;
       const tick = Math.floor(at * TICKS);
       if (tick !== last) { last = tick; sound.tick(); }

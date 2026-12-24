@@ -64,7 +64,7 @@ class Store:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self._veil = (0.0, 0)  # до какого времени и какой выигрыш не показывать
+        self._veils: list[tuple[float, float]] = []  # до какого времени и какой выигрыш не показывать
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
@@ -225,11 +225,14 @@ class Store:
 
     def veil(self, amount: float, seconds: float) -> None:
         """Выигрыш уже зачислен, но до конца прокрутки баланс его не выдаёт."""
-        self._veil = (time.time() + seconds, amount)
+        with self.lock:
+            now = time.time()
+            self._veils = [*(v for v in self._veils if v[0] > now), (now + seconds, amount)]
 
     def shown_balance(self) -> int | float:
-        until, amount = self._veil
-        return money(max(0, self.stat("balance") - (amount if time.time() < until else 0)))
+        with self.lock:
+            hidden = sum(amount for until, amount in self._veils if time.time() < until)
+            return money(max(0, self.stat("balance") - hidden))
 
     def drops(self, limit: int = 20) -> list[dict]:
         return self._rows("SELECT * FROM drops ORDER BY id DESC LIMIT ?", (limit,))
